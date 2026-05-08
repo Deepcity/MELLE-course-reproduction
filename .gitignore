@@ -5,5 +5,20 @@ wavlm_large_finetune.pth
 output.scp
 librispeech_exp/melle/step_400000.pt
 __pycache__
+*.pyc
 .DS_Store
 .vscode
+.venv/
+.ruff_cache/
+README.md.bak
+
+# Local dataset indexes generated from machine-specific LibriSpeech paths.
+data/*.local*.jsonl
+
+# Local smoke/quick experiment outputs can contain many large checkpoints,
+# mel arrays, and generated wav files.
+smoke_exp/
+quick_exp/
+*.pt
+*.npy
+*.npy_gen.wav
