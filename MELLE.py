@@ -37,6 +37,10 @@ class MELLE(nn.Module):
         transformer_activation='silu', # [silu relu]
         prenet_activation='silu', # [silu relu]
         postnet_activation='silu', # [silu relu]
+        head_type='gaussian', # [gaussian, beta_nll]
+        beta=0.5,
+        nll_weight=1.0,
+        logvar_clamp=(-7.0, 2.0),
         ):
         super().__init__()
         norm_fun = NORM_FUN[norm]
@@ -63,7 +67,13 @@ class MELLE(nn.Module):
             self.mel_position = nn.Embedding(5000, hidden_size)
             self.text_position = nn.Embedding(5000, hidden_size)
 
-        self.mel_decoder = Mel_PostNet(odim=self.feature_dim, using_postnet=using_postnet, activation=postnet_activation)
+        self.head_type = head_type
+        self.beta = beta
+        self.nll_weight = nll_weight
+        self.mel_decoder = Mel_PostNet(
+            odim=self.feature_dim, using_postnet=using_postnet,
+            activation=postnet_activation, head_type=head_type, logvar_clamp=logvar_clamp,
+        )
 
         self.stop_projection = nn.Linear(hidden_size, 1)
         self.mel_bos_embed = nn.Parameter(torch.randn(1, 1, hidden_size))
@@ -216,10 +226,13 @@ class MELLE(nn.Module):
         mel=None,
         txt=None,
         max_length=1000,
+        temp=1.0,
+        return_uncertainty=False,
     ):
         orig_mel_length = mel.shape[1]
         kv_cache = [{} for _ in range(len(self.encoder_layers))]
         self.init_kv_cache(mel, txt, kv_cache)
+        mu_list, logvar_list = [], []
 
         while True:
             current_mel = mel[:,-1:]
@@ -244,15 +257,21 @@ class MELLE(nn.Module):
             encoder_out = self.layer_norm(src)
             stop_logits = self.stop_projection(encoder_out)
             if self.using_postnet:
-                _, _, _, vae_decoder_outs = self.mel_decoder(encoder_out)
+                _, mu_t, logvar_t, vae_decoder_outs = self.mel_decoder(encoder_out, temp=temp)
             else:
-                vae_decoder_outs, _, _ = self.mel_decoder(encoder_out)
+                vae_decoder_outs, mu_t, logvar_t = self.mel_decoder(encoder_out, temp=temp)
+            if return_uncertainty:
+                mu_list.append(mu_t); logvar_list.append(logvar_t)
             mel = torch.cat([mel, vae_decoder_outs], dim=1)
             if (stop_logits[0][0] > 0. or mel.shape[1] >= max_length): break
 
         if self.using_postnet:
             mel[:,orig_mel_length:] += self.mel_decoder.postnet(mel[:,orig_mel_length:].transpose(1,2)).transpose(1,2)
         print(f'{orig_mel_length} --> {mel.shape[1]}')
+        if return_uncertainty:
+            mu_all = torch.cat(mu_list, dim=1)[0].cpu()
+            logvar_all = torch.cat(logvar_list, dim=1)[0].cpu()
+            return mel[:, orig_mel_length:], mu_all, logvar_all
         return mel[:,orig_mel_length:]
         
 

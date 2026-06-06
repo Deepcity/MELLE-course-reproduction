@@ -83,13 +83,17 @@ class Qwen2RotaryEmbedding(nn.Module):
 
         return cos.to(dtype=x.dtype), sin.to(dtype=x.dtype)
 
-def reparameterize(mu, logvar, temp=1.0):
+def reparameterize(mu, logvar, temp=1.0, detach_std=False):
     """
     :param mu: (Tensor) Mean of the latent Gaussian
-    :param logvar: (Tensor) Standard deviation of the latent Gaussian
+    :param logvar: (Tensor) Log-variance of the latent Gaussian
+    :param temp: scales the sampling noise
+    :param detach_std: if True, block gradient through std (decouples collapse pressure)
     :return:
     """
     std = torch.exp(0.5 * logvar) * temp
+    if detach_std:
+        std = std.detach()
     eps = torch.randn_like(std)
     return eps * std + mu
 
@@ -129,7 +133,9 @@ class Mel_PostNet(torch.nn.Module):
                  dropout_rate=0.5,
                  using_postnet=False,
                  activation='relu',
-                 *args, 
+                 head_type='gaussian',
+                 logvar_clamp=(-7.0, 2.0),
+                 *args,
                  **kwargs):
         super().__init__(*args, **kwargs)
         self.idim = idim
@@ -154,11 +160,27 @@ class Mel_PostNet(torch.nn.Module):
         else:
             self.postnet = None
 
-    def forward(self, x):
-        x = self.before_outs_and_logvar_l(x)
-        mu = x[..., :self.odim]
-        logvar = x[..., self.odim:]
-        reparameterized_outs = reparameterize(mu, logvar)
+        # --- structural variance-head switch (A4) ---
+        self.head_type = head_type
+        self.logvar_min, self.logvar_max = logvar_clamp
+        if head_type == "beta_nll":
+            # dedicated variance head; mu still comes from before_outs_and_logvar_l[:odim]
+            self.logvar_head = nn.Sequential(
+                nn.Linear(idim, n_units), nn.SiLU(),
+                nn.Linear(n_units, odim),
+            )
+        else:
+            self.logvar_head = None
+
+    def forward(self, x, temp=1.0, detach_std=False):
+        h = self.before_outs_and_logvar_l(x)
+        mu = h[..., :self.odim]
+        if self.head_type == "beta_nll":
+            # clamp ONLY the new head -> gaussian path stays bit-identical to baseline
+            logvar = self.logvar_head(x).clamp(self.logvar_min, self.logvar_max)
+        else:
+            logvar = h[..., self.odim:]
+        reparameterized_outs = reparameterize(mu, logvar, temp=temp, detach_std=detach_std)
         vae_decoder_outs = reparameterized_outs + self.vae_decoder(reparameterized_outs)
 
         if self.postnet is None:
