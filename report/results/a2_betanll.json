@@ -1,0 +1,20 @@
+{
+  "tag": "betanll",
+  "ckpt": "quick_exp/melle_train100_betanll/step_6000.pt",
+  "n": 50,
+  "num_samples": 4,
+  "pearson": 0.8912691038237586,
+  "pearson_ci": [
+    0.8028012389552187,
+    0.9489659124881838
+  ],
+  "spearman": 0.6510924369747899,
+  "spearman_ci": [
+    0.4513263038582299,
+    0.7996853626513966
+  ],
+  "mel_l2_selected": 6.276811542510987,
+  "mel_l2_random": 6.272451710700989,
+  "mel_l2_oracle": 5.848682842254639,
+  "win_rate_vs_random": 0.28
+}
