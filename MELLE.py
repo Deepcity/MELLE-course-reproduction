@@ -7,6 +7,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from modules.TransformerEncoderLayer import EncoderLayer
+from eval.losses import beta_nll_loss
 from modules.modules import Mel_PreNet, Mel_PostNet, make_pad_mask, NORM_FUN, ACTIVATION_FUN, Qwen2RotaryEmbedding
 
 logger = logging.getLogger(__name__)
@@ -144,10 +145,11 @@ class MELLE(nn.Module):
         encoder_out = encoder_out[:, txt_max_length:]
         stop_logits = self.stop_projection(encoder_out)
 
+        _detach = (self.head_type == "beta_nll")
         if self.using_postnet:
-            outs, mu, logvar, vae_decoder_outs = self.mel_decoder(encoder_out)
+            outs, mu, logvar, vae_decoder_outs = self.mel_decoder(encoder_out, detach_std=_detach)
         else:
-            vae_decoder_outs, mu, logvar = self.mel_decoder(encoder_out)
+            vae_decoder_outs, mu, logvar = self.mel_decoder(encoder_out, detach_std=_detach)
 
         target_choice = ~make_pad_mask(mel_lengths-1, max_len=mel_max_length).unsqueeze(-1)
         mel_target = mel.masked_select(target_choice).view(-1)
@@ -168,16 +170,22 @@ class MELLE(nn.Module):
             loss_l1 = 2*loss_l1
             loss_l2 = 2*loss_l2
 
-        loss_logvar = (- (1 + logvar - (mu-mel_target).pow(2) - logvar.exp())).sum()
-        
+        if self.head_type == "beta_nll":
+            var_term = self.nll_weight * beta_nll_loss(
+                mu.view(-1, self.feature_dim), logvar.view(-1, self.feature_dim),
+                mel_target.view(-1, self.feature_dim), beta=self.beta, reduction="sum")
+        else:
+            loss_logvar = (- (1 + logvar - (mu-mel_target).pow(2) - logvar.exp())).sum()
+            var_term = 5e-2 * loss_logvar
+
         stop_choice = mel_mask.unsqueeze(-1)
         stop_target = (~target_choice).type_as(stop_logits).masked_select(stop_choice).view(-1)
         stop_logits = stop_logits.masked_select(stop_choice).view(-1)
         loss_bce = F.binary_cross_entropy_with_logits(stop_logits, stop_target, pos_weight=torch.tensor(100.0), reduction='sum')
 
-        loss = loss_l1 + loss_l2 + 5e-2 * loss_logvar - 1.0 * spec_flux_for_loss + loss_bce
+        loss = loss_l1 + loss_l2 + var_term - 1.0 * spec_flux_for_loss + loss_bce
 
-        return loss, loss_l1, loss_l2, loss_logvar, loss_bce
+        return loss, loss_l1, loss_l2, var_term, loss_bce
     
     def init_kv_cache(
         self,
