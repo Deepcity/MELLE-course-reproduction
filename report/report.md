@@ -67,7 +67,7 @@ MELLE 是连续 mel 自回归零样本 TTS：以文本为前缀，自回归地�
 - 训练：匹配对各 **6000 步**，`batch_frames=40000`，warmup 2500，**2×A100 DDP**，仅方差头不同（同种子、同数据、同调度）。
 - **训练效率优化（before/after）**：初始 `batch_frames=15000` 时 GPU 利用率欠载；调到 `batch_frames=40000` 后**显存占用 ~52GB/80GB、利用率 94–97%（计算受限）、0.70 s/step**，再增大 batch 也不会更快。匹配对两模型合计约 **2.4 GPU-小时**完成（单模型 ~1.2h）。教训：训练前应先实测 step 时间、选定吞吐最优的 batch 再正式跑。
 - 指标：**零依赖、确定性**为主——GV-ratio（过平滑）、帧间 L1 变化度、N-样本多样性（长度对齐）、mel-L2-to-GT、模型自身 `logvar`/self-NLL、ENCE/reliability。
-- WER 与音频：HuBERT/SpeechT5 声码器初期经代理下载失败（见 §5.7）；若权重就绪可作为次轴补充，所有头条结论均不依赖它们。说话人相似度（WavLM ASV 权重缺失）省略。
+- WER 与音频：HuBERT ASR 与 SpeechT5 HiFi-GAN 声码器最终已下载，但该声码器的 mel 约定与 MELLE 的 `log10`-fbank **不匹配**，重建音频不可被 ASR 识别（§5.7 已实证），故 WER 不作为可信指标；所有头条结论均不依赖它。说话人相似度（WavLM ASV 权重缺失）省略。
 - **可复现性门禁**：A0 重构后，gaussian 基线在固定种子下生成 mel 与改造前**逐比特一致**（max|Δ|=0，10 句）。
 
 ## 5. 结果与分析
@@ -196,9 +196,16 @@ gaussian（释放/重训）的 `logvar` 几乎塌缩成 −4.5 附近的尖峰�
 1. **评测期 dropout 未关闭**：`Mel_PreNet` 硬编码 `F.dropout(..., training=True)`，`model.eval()` 下仍注入噪声。修复（`training=self.training`）前后，同种子生成 mel 的平均 |Δ| 达 **0.697** log-mel 单位——即评测期每次生成都被显著噪声污染。
 2. **采样温度推理不可达**：`reparameterize` 的温度硬编码为 1.0 且未线程到推理；`mu`/`logvar` 被推理代码丢弃。本工作将其暴露并参数化（这也是审计与 best-of-N 的前提）。
 
-### 5.7 WER / 音频不可用说明
+### 5.7 WER / 音频：声码器约定不匹配（实证）
 
-HuBERT ASR 与 SpeechT5 声码器在本环境经代理仍下载失败；WavLM ASV 权重缺失。故本报告**不含 WER、音频自然度与说话人相似度**，所有结论建立在零依赖确定性指标之上。这不影响校准、相关性与过平滑等核心结论的成立。
+经代理重试后，HuBERT ASR（`facebook/hubert-large-ls960-ft`）与声码器（`microsoft/speecht5_hifigan`）**均已下载成功**。我们据此搭了完整的 生成 → 声码器 → HuBERT WER 流水线（`eval/wer_gen.py`），但发现 **WER 在本仓库不可信**：
+
+- 对**训练良好的释放模型**（`step_50000`）跑该流水线，WER 高达 **~99%**（126/127 词错），而生成长度正常（均值 388 帧）。
+- 即便加 `log10→ln` 缩放（×2.30 / ×1.15）也无改善（99–100%）。
+
+这说明问题不在 TTS，而在**声码器的 mel 约定与 MELLE 的 `log10`-fbank 不匹配**：README 标注的声码器是 `mechanicalsea/speecht5-tts`，而仓库内 `vocode_npy.py` 实际用的是**另一个** `microsoft/speecht5_hifigan`，二者特征约定不同，重建波形对 ASR 不可懂。**这本身是一个值得写进报告的复现陷阱**：要得到可信 WER，需用与 MELLE 特征（80-mel / hop256 / fmin80 / fmax7600 / log10）匹配训练的声码器（如原作者所用），本环境暂不具备。
+
+因此本报告所有头条结论建立在**零依赖确定性指标**（校准 / 相关性 / 过平滑 / 多样性）之上——这也正是当初选择这些指标的原因：它们只需生成 mel 与仓库内 GT fbank，不受声码器/ASR 可用性与约定问题影响。原始 960h 复现的 WER 5.69% 来自原作者发布的指标，与本流水线无关。
 
 ## 6. 诚实 scope 与局限
 

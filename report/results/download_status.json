@@ -1,0 +1,4 @@
+{
+  "hubert": "FAIL: Can't load the model for 'facebook/hubert-large-ls960-ft'. If you were trying to load it from 'https://huggingface.co/models', make sure you don't have a local directory with the same name. Otherwise, make sure 'facebook/hubert-large-ls960-ft' is the correct path to a directory containing a file named pytorch_model.bin.",
+  "vocoder": "FAIL: Can't load the model for 'microsoft/speecht5_hifigan'. If you were trying to load it from 'https://huggingface.co/models', make sure you don't have a local directory with the same name. Otherwise, make sure 'microsoft/speecht5_hifigan' is the correct path to a directory containing a file named pytorch_model.bin."
+}

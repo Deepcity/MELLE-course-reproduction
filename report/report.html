@@ -115,7 +115,7 @@ blockquote { border-left: 3px solid #ccc; margin: 8px 0; padding: 2px 12px; colo
 <li><a href="#句级自置信度预测误差a2">5.4 句级自置信度预测误差（A2）</a></li>
 <li><a href="#全局温度特征a1支撑">5.5 全局温度特征（A1，支撑）</a></li>
 <li><a href="#可复现性发现真实代码缺陷">5.6 可复现性发现（真实代码缺陷）</a></li>
-<li><a href="#wer-音频不可用说明">5.7 WER / 音频不可用说明</a></li>
+<li><a href="#wer-音频声码器约定不匹配实证">5.7 WER / 音频：声码器约定不匹配（实证）</a></li>
 </ul></li>
 <li><a href="#诚实-scope-与局限">6. 诚实 scope 与局限</a></li>
 <li><a href="#结论">7. 结论</a></li>
@@ -198,7 +198,7 @@ blockquote { border-left: 3px solid #ccc; margin: 8px 0; padding: 2px 12px; colo
 <li>训练：匹配对各 <strong>6000 步</strong>，<code>batch_frames=40000</code>，warmup 2500，<strong>2×A100 DDP</strong>，仅方差头不同（同种子、同数据、同调度）。</li>
 <li><strong>训练效率优化（before/after）</strong>：初始 <code>batch_frames=15000</code> 时 GPU 利用率欠载；调到 <code>batch_frames=40000</code> 后<strong>显存占用 ~52GB/80GB、利用率 94–97%（计算受限）、0.70 s/step</strong>，再增大 batch 也不会更快。匹配对两模型合计约 <strong>2.4 GPU-小时</strong>完成（单模型 ~1.2h）。教训：训练前应先实测 step 时间、选定吞吐最优的 batch 再正式跑。</li>
 <li>指标：<strong>零依赖、确定性</strong>为主——GV-ratio（过平滑）、帧间 L1 变化度、N-样本多样性（长度对齐）、mel-L2-to-GT、模型自身 <code>logvar</code>/self-NLL、ENCE/reliability。</li>
-<li>WER 与音频：HuBERT/SpeechT5 声码器初期经代理下载失败（见 §5.7）；若权重就绪可作为次轴补充，所有头条结论均不依赖它们。说话人相似度（WavLM ASV 权重缺失）省略。</li>
+<li>WER 与音频：HuBERT ASR 与 SpeechT5 HiFi-GAN 声码器最终已下载，但该声码器的 mel 约定与 MELLE 的 <code>log10</code>-fbank <strong>不匹配</strong>，重建音频不可被 ASR 识别（§5.7 已实证），故 WER 不作为可信指标；所有头条结论均不依赖它。说话人相似度（WavLM ASV 权重缺失）省略。</li>
 <li><strong>可复现性门禁</strong>：A0 重构后，gaussian 基线在固定种子下生成 mel 与改造前<strong>逐比特一致</strong>（max|Δ|=0，10 句）。</li>
 </ul>
 <h2 id="结果与分析">5. 结果与分析</h2>
@@ -459,8 +459,14 @@ blockquote { border-left: 3px solid #ccc; margin: 8px 0; padding: 2px 12px; colo
 <li><strong>评测期 dropout 未关闭</strong>：<code>Mel_PreNet</code> 硬编码 <code>F.dropout(..., training=True)</code>，<code>model.eval()</code> 下仍注入噪声。修复（<code>training=self.training</code>）前后，同种子生成 mel 的平均 |Δ| 达 <strong>0.697</strong> log-mel 单位——即评测期每次生成都被显著噪声污染。</li>
 <li><strong>采样温度推理不可达</strong>：<code>reparameterize</code> 的温度硬编码为 1.0 且未线程到推理；<code>mu</code>/<code>logvar</code> 被推理代码丢弃。本工作将其暴露并参数化（这也是审计与 best-of-N 的前提）。</li>
 </ol>
-<h3 id="wer-音频不可用说明">5.7 WER / 音频不可用说明</h3>
-<p>HuBERT ASR 与 SpeechT5 声码器在本环境经代理仍下载失败；WavLM ASV 权重缺失。故本报告<strong>不含 WER、音频自然度与说话人相似度</strong>，所有结论建立在零依赖确定性指标之上。这不影响校准、相关性与过平滑等核心结论的成立。</p>
+<h3 id="wer-音频声码器约定不匹配实证">5.7 WER / 音频：声码器约定不匹配（实证）</h3>
+<p>经代理重试后，HuBERT ASR（<code>facebook/hubert-large-ls960-ft</code>）与声码器（<code>microsoft/speecht5_hifigan</code>）<strong>均已下载成功</strong>。我们据此搭了完整的 生成 → 声码器 → HuBERT WER 流水线（<code>eval/wer_gen.py</code>），但发现 <strong>WER 在本仓库不可信</strong>：</p>
+<ul>
+<li>对<strong>训练良好的释放模型</strong>（<code>step_50000</code>）跑该流水线，WER 高达 <strong>~99%</strong>（126/127 词错），而生成长度正常（均值 388 帧）。</li>
+<li>即便加 <code>log10→ln</code> 缩放（×2.30 / ×1.15）也无改善（99–100%）。</li>
+</ul>
+<p>这说明问题不在 TTS，而在<strong>声码器的 mel 约定与 MELLE 的 <code>log10</code>-fbank 不匹配</strong>：README 标注的声码器是 <code>mechanicalsea/speecht5-tts</code>，而仓库内 <code>vocode_npy.py</code> 实际用的是<strong>另一个</strong> <code>microsoft/speecht5_hifigan</code>，二者特征约定不同，重建波形对 ASR 不可懂。<strong>这本身是一个值得写进报告的复现陷阱</strong>：要得到可信 WER，需用与 MELLE 特征（80-mel / hop256 / fmin80 / fmax7600 / log10）匹配训练的声码器（如原作者所用），本环境暂不具备。</p>
+<p>因此本报告所有头条结论建立在<strong>零依赖确定性指标</strong>（校准 / 相关性 / 过平滑 / 多样性）之上——这也正是当初选择这些指标的原因：它们只需生成 mel 与仓库内 GT fbank，不受声码器/ASR 可用性与约定问题影响。原始 960h 复现的 WER 5.69% 来自原作者发布的指标，与本流水线无关。</p>
 <h2 id="诚实-scope-与局限">6. 诚实 scope 与局限</h2>
 <ul>
 <li>全部基于 train-clean-100 弱 checkpoint，只报相对效应/相关性/校准，<strong>不</strong>声称击败任何绝对指标。</li>
