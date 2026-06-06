@@ -118,10 +118,10 @@ class Mel_PreNet(torch.nn.Module):
     
     def forward(self, x):
         x = self.activation(self.prenet_l1(x))
-        x = F.dropout(x, self.dropout_rate, training=True)
+        x = F.dropout(x, self.dropout_rate, training=self.training)
 
         x = self.activation(self.prenet_l2(x))
-        x = F.dropout(x, self.dropout_rate, training=True)
+        x = F.dropout(x, self.dropout_rate, training=self.training)
 
         return self.prenet_lout(x)
 
