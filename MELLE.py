@@ -273,5 +273,46 @@ class MELLE(nn.Module):
             logvar_all = torch.cat(logvar_list, dim=1)[0].cpu()
             return mel[:, orig_mel_length:], mu_all, logvar_all
         return mel[:,orig_mel_length:]
+
+    @torch.no_grad()
+    def calibration_forward(self, mel=None, mel_lengths=None, txt=None, txt_lengths=None, **kw):
+        """Teacher-forced pass returning flattened aligned (mu, logvar, target) over valid frames.
+
+        Avoids autoregressive drift: gives directly comparable (predicted variance, realized
+        squared error) pairs for calibration (A3). Call with model.eval().
+        """
+        mel_max_length = mel_lengths.max(); txt_max_length = txt_lengths.max()
+        mel_mask = ~make_pad_mask(mel_lengths); txt_mask = ~make_pad_mask(txt_lengths)
+        txt_emb = self.text_embedding(txt)
+        mel_emb = self.mel_embedding(mel[:, :-1])
+        mel_emb = torch.cat([self.mel_bos_embed.expand(mel_emb.shape[0], -1, -1), mel_emb], dim=1)
+        src = torch.zeros((mel_emb.shape[0], txt_max_length + mel_max_length, mel_emb.shape[2]),
+                          dtype=mel_emb.dtype, device=mel_emb.device)
+        if self.using_rope:
+            txt_mel_mask = torch.cat([txt_mask, mel_mask], dim=1)
+            position_ids = torch.cumsum(txt_mel_mask, dim=-1)
+            position_embeddings = self.rotary_emb(src, position_ids)
+            position_embeddings[0][~txt_mel_mask] = 0.; position_embeddings[1][~txt_mel_mask] = 0.
+        else:
+            txt_emb = txt_emb + self.text_position(torch.cumsum(txt_mask, dim=-1))
+            mel_emb = mel_emb + self.mel_position(torch.cumsum(mel_mask, dim=-1))
+            position_embeddings = None
+        src[:, :txt_max_length][txt_mask] = txt_emb[txt_mask]
+        src[:, txt_max_length:][mel_mask] = mel_emb[mel_mask]
+        src = src.transpose(0, 1)
+        attn_mask = torch.triu(torch.zeros([src.shape[0], src.shape[0]], dtype=src.dtype,
+                               device=src.device).fill_(float("-inf")), 1)
+        for layer in self.encoder_layers:
+            src = layer(src, position_embeddings=position_embeddings, attn_mask=attn_mask)
+        src = self.layer_norm(src).transpose(0, 1)[:, txt_max_length:]
+        if self.using_postnet:
+            _, mu, logvar, _ = self.mel_decoder(src)
+        else:
+            _, mu, logvar = self.mel_decoder(src)
+        target_choice = ~make_pad_mask(mel_lengths - 1, max_len=mel_max_length).unsqueeze(-1)
+        y = mel.masked_select(target_choice).view(-1, self.feature_dim)
+        mu = mu.masked_select(target_choice).view(-1, self.feature_dim)
+        logvar = logvar.masked_select(target_choice).view(-1, self.feature_dim)
+        return mu.cpu().numpy(), logvar.cpu().numpy(), y.cpu().numpy()
         
 
