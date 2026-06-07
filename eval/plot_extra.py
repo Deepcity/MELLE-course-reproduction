@@ -137,6 +137,28 @@ def fig_baseline_reliability():
     ax.legend(); fig.tight_layout(); fig.savefig(f"{FIG}/reliability_baseline.png", dpi=160); plt.close(fig)
 
 
+# ---- Fig E7: calibration-over-training, gaussian vs beta-NLL (post full-training) ----
+def fig_calib_trajectory_compare():
+    import glob, re
+    fig, ax = plt.subplots(figsize=(6.5, 4.5)); plotted = False
+    for head, color, marker in [("gauss", "tab:orange", "o"), ("betanll", "tab:blue", "s")]:
+        files = sorted(glob.glob(f"{RES}/calib_full_{head}_step*.json"),
+                       key=lambda p: int(re.search(r"step(\d+)", p).group(1)))
+        if not files:
+            continue
+        steps = [int(re.search(r"step(\d+)", f).group(1)) for f in files]
+        ences = [jload(f)["ence"] for f in files]
+        ax.plot(steps, ences, marker + "-", color=color, label=f"{head} head"); plotted = True
+    if not plotted:
+        plt.close(fig); print("calib_trajectory_compare: no calib_full_* json yet, skipped"); return
+    ax.set_xlabel("training step"); ax.set_ylabel("ENCE (lower = better calibrated)")
+    ax.set_title("Calibration over full training: does the structural fix STAY calibrated?")
+    ax.legend(); ax.grid(alpha=.3)
+    fig.tight_layout(); fig.savefig(f"{FIG}/calib_trajectory_compare.png", dpi=160); plt.close(fig)
+    print("calib_trajectory_compare written")
+
+
 if __name__ == "__main__":
     fig_baseline_reliability(); fig_loss(); fig_ence(); fig_logvar_hist(); fig_var_vs_error(); fig_temp_overlay(); fig_a2()
+    fig_calib_trajectory_compare()
     print("extra figures written")
