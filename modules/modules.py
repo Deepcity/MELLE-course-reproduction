@@ -160,14 +160,23 @@ class Mel_PostNet(torch.nn.Module):
         else:
             self.postnet = None
 
-        # --- structural variance-head switch (A4) ---
+        # --- structural variance-head switch (A4 / NIG) ---
         self.head_type = head_type
         self.logvar_min, self.logvar_max = logvar_clamp
+        self.last_nig = None  # stashes (nu, alpha, beta) for the evidential loss (nig head)
         if head_type == "beta_nll":
             # dedicated variance head; mu still comes from before_outs_and_logvar_l[:odim]
             self.logvar_head = nn.Sequential(
                 nn.Linear(idim, n_units), nn.SiLU(),
                 nn.Linear(n_units, odim),
+            )
+        elif head_type == "nig":
+            # BELLE-style evidential head: predicts (nu, alpha, beta); mu(=gamma) reuses
+            # the mean branch so only the uncertainty parameterization differs across heads.
+            self.logvar_head = None
+            self.evidential_head = nn.Sequential(
+                nn.Linear(idim, n_units), nn.SiLU(),
+                nn.Linear(n_units, odim * 3),
             )
         else:
             self.logvar_head = None
@@ -178,6 +187,15 @@ class Mel_PostNet(torch.nn.Module):
         if self.head_type == "beta_nll":
             # clamp ONLY the new head -> gaussian path stays bit-identical to baseline
             logvar = self.logvar_head(x).clamp(self.logvar_min, self.logvar_max)
+        elif self.head_type == "nig":
+            ev = self.evidential_head(x)
+            nu = F.softplus(ev[..., :self.odim]) + 1e-4
+            alpha = F.softplus(ev[..., self.odim:2 * self.odim]) + 1.0 + 1e-4
+            beta = F.softplus(ev[..., 2 * self.odim:]) + 1e-4
+            self.last_nig = (nu, alpha, beta)
+            # effective per-frame logvar = log(aleatoric var) = log(beta/(alpha-1)); used for
+            # sampling + calibration audit + self-NLL, so all downstream code is head-agnostic.
+            logvar = torch.log(beta / (alpha - 1.0)).clamp(self.logvar_min, self.logvar_max)
         else:
             logvar = h[..., self.odim:]
         reparameterized_outs = reparameterize(mu, logvar, temp=temp, detach_std=detach_std)

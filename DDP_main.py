@@ -40,9 +40,11 @@ def main():
     parser.add_argument("--postnet_activation", type=str, default='tanh', choices=['silu','relu','tanh'])
     parser.add_argument("--exp_name", type=str, default='melle')
     parser.add_argument("--using_vad", action='store_true')
-    parser.add_argument("--head_type", type=str, default="gaussian", choices=["gaussian", "beta_nll"])
+    parser.add_argument("--head_type", type=str, default="gaussian", choices=["gaussian", "beta_nll", "nig"])
     parser.add_argument("--beta", type=float, default=0.5)
     parser.add_argument("--nll_weight", type=float, default=1.0)
+    parser.add_argument("--nig_lambda", type=float, default=0.01)
+    parser.add_argument("--nig_weight", type=float, default=1.0)
     parser.add_argument("--logvar_clamp_min", type=float, default=-7.0)
     parser.add_argument("--logvar_clamp_max", type=float, default=2.0)
 
@@ -76,6 +78,8 @@ def main():
         head_type=args.head_type,
         beta=args.beta,
         nll_weight=args.nll_weight,
+        nig_lambda=args.nig_lambda,
+        nig_weight=args.nig_weight,
         logvar_clamp=(args.logvar_clamp_min, args.logvar_clamp_max),
     ).to(device)
     logger.info(model) if args.local_rank == 0 else None

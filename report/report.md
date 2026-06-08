@@ -35,6 +35,47 @@ MELLE 是连续 mel 自回归零样本 TTS：以文本为前缀，自回归地�
 | **BELLE** (2510.24372) | 用 NIG 证据深度学习头生成更丰富方差（方差作多样性旋钮） | 不引入完整 NIG，用更轻的 **β-NLL 异方差头**直击塌缩；**先审计、再改造、再审计**形成闭环；BELLE 无校准、无自置信选择 |
 | **β-NLL** (Seitzer et al. 2022, 2203.09168) | 异方差回归中防方差塌缩的通用训练技巧 | 将其**迁移并适配**到连续 mel 自回归 TTS 的逐帧方差头（含解耦设计），非首创该技巧 |
 
+### 2.1 国产模型在 MELLE 设计空间中的分布
+
+将 MELLE 的设计空间分解为三轴——**声学表征（连续 vs 离散 codec）× 生成范式（AR vs NAR/flow/扩散）× 声学头（高斯回归 vs 分类/flow/证据/能量）**——可将近年主要国产模型归入以下三个象限：
+
+#### 主表：国产模型与 MELLE 实现接近度
+
+| 模型 | 机构 | 连续/离散 | 范式 | 声学头 | 与 MELLE 接近度 | 引用 |
+|---|---|---|---|---|---|---|
+| **BELLE** | 清华 + 上海AI Lab | 连续（80维 mel） | AR decoder-only | NIG 贝叶斯证据头（四参数，动态方差） | **最近（直接头消融）** | [2510.24372](https://arxiv.org/abs/2510.24372) |
+| **DiTAR** | ByteDance Seed | 连续（VAE latent） | AR（patch 块）+ patch 内双向扩散 | flow-matching 扩散头（LocDiT） | **最近（替代连续头）** | [2502.03930](https://arxiv.org/abs/2502.03930) |
+| **KALL-E** | 西工大 ASLP（谢磊组） | 连续（Flow-VAE latent） | AR decoder-only | 下一分布预测头（μ/σ + KL） | **最近（批评 MELLE 回归假设）** | [2412.16846](https://arxiv.org/abs/2412.16846) |
+| **FELLE** | 南开 + 微软 | 连续（80维 mel） | AR decoder-only | token 级 coarse-to-fine 条件流匹配头 | **最近（MELLE 直接后继，头对头对标）** | [2502.11128](https://arxiv.org/abs/2502.11128) |
+| **VoxCPM** | 清华 + ModelBest | 连续（causal-VAE latent） | 层级 AR（双 LM） | LocDiT 流匹配头 + FSQ 正则瓶颈 | **最近（最强开源连续-AR）** | [2509.24650](https://arxiv.org/abs/2509.24650) |
+| **SLED** | 中科院 ICT + 腾讯 | 连续（Encodec 嵌入不量化） | 纯 AR decoder-only | 能量距离（GED）头 | **最近（理论解释 MELLE flux 损失）** | [2505.13181](https://arxiv.org/abs/2505.13181) |
+| **F5-TTS** | 上交 + 剑桥 | 连续（100维 mel） | 全 NAR flow-matching + DiT | flow 速度场 | 相关（连续同轴，NAR 范式相反） | [2410.06885](https://arxiv.org/abs/2410.06885) |
+| **MegaTTS 3** | 字节 + 浙大 | 连续（WaveVAE latent） | NAR 潜扩散 Transformer | 整流流/flow-matching | 相关（连续无VQ，骨干相反） | [2502.18924](https://arxiv.org/abs/2502.18924) |
+| **MaskGCT** | Amphion / HKUST | 离散（VQ-VAE + RVQ） | 全 NAR 掩码生成 | 掩码 token NLL 分类 | 弱相关（SOTA 质量基线） | [2409.00750](https://arxiv.org/abs/2409.00750) |
+| **CosyVoice 1/2/3** | 阿里 FunAudioLLM | 离散 codec（VQ/FSQ） | AR LM + NAR CFM/DiT | token 分类 → flow mel 解码 | 相关（AR LM 同框架，表征相反） | [2407.05407](https://arxiv.org/abs/2407.05407) / [2412.10117](https://arxiv.org/abs/2412.10117) |
+| **Seed-TTS** | ByteDance Seed | 离散 codec | AR token LM + token 扩散 | 语音 token 分类 → token 扩散 | 相关（MELLE"去VQ"论点的直接对照） | [2406.02430](https://arxiv.org/abs/2406.02430) |
+| **GLM-4-Voice** | 智谱 AI | 离散 codec（单码本 VQ） | AR decoder-only | token 分类 → flow 波形 | 相关（最佳单码本 AR-LM 对照） | [2412.02612](https://arxiv.org/abs/2412.02612) |
+| **Llasa（X-Codec2）** | HKUST Audio | 离散 codec（FSQ 单码本） | AR decoder-only = 纯 LLaMA | softmax token 分类 | 相关（最干净"同骨干、相反表征"头对头） | [X-Codec-2.0](https://github.com/zhenye234/X-Codec-2.0) |
+| **Kimi-Audio** | Moonshot AI | 离散 codec（单码本 VQ） | AR decoder-only + flow 去 token 器 | 语义 token 分类 → flow mel | 相关（AR-LM-over-discrete 典型代表） | [2504.18425](https://arxiv.org/abs/2504.18425) |
+
+#### A. 最像 MELLE：连续 + AR + 无VQ（直接对照基线 / 头部改造灵感）
+
+**DiTAR、BELLE、KALL-E、FELLE、VoxCPM、SLED** 与 MELLE 同属"连续表征 + 因果 AR + 无矢量量化"家族，差别集中在**声学头如何建模逐帧"一对多"分布**，正构成本工作的改造灵感库。**BELLE**（清华+上海AI Lab）用 NIG 贝叶斯证据头替换 MELLE 高斯头，几乎是 MELLE 头的 drop-in 升级、无额外参数，是最直接的"换头"消融对照；**FELLE**（MELLE 直系后继，作者重叠）改用 token 级 coarse-to-fine 流匹配头并与 MELLE 头对头对标（WER 相当、SIM 更优）；**KALL-E**（西工大 ASLP）显式批评 MELLE 的 MAE/MSE 回归假设，改用下一分布预测 + KL 损失；**SLED**（中科院 ICT + 腾讯）采用能量距离（GED）头并从理论上证明 **MELLE 的 spec_flux 损失近似 GED 排斥项**——既是同范式基线也是理解 flux 损失的理论透镜；**DiTAR / VoxCPM**（字节 Seed / 清华+ModelBest）将单步高斯换为 patch 内迭代 LocDiT 扩散头，VoxCPM 还引入 FSQ 可微正则瓶颈并提供最强开源实现（Apache-2.0）。
+
+#### B. AR LM + 离散 codec（VALL-E 路线：主流国模，作"另一条技术路线"对照）
+
+**CosyVoice 1/2/3、Seed-TTS、Kimi-Audio、MiniMax-Speech、Step-Audio、GLM-4-Voice、Baichuan-Audio、Spark-TTS、Llasa、Fish-Speech** 等代表了国产 TTS 最主流的技术路线：与 MELLE 共享 decoder-only AR LM 骨干，但**把 MELLE 删掉的量化加了回来**——用 VQ/RVQ/FSQ 把语音离散化，LM 做分类（交叉熵），再用 flow/扩散 de-tokenizer 或 vocoder 合成波形。其中 **Llasa**（单码本 FSQ，纯 LLaMA，最干净的"同骨干、相反表征"受控对照）和 **CosyVoice2**（流式 SOTA、chunk-aware 因果 flow 解码）是 MELLE 最佳外部质量基线，而 **Baichuan-Audio**（8 层 RVQ 多码本头）正是 MELLE 用单连续高斯帧头所替换的多阶段离散预测的国产代表。
+
+#### C. 连续但非 AR（flow / masked：头部设计可借鉴）
+
+**F5-TTS、MegaTTS 3、Seed-TTS_DiT** 同享连续无VQ表征但选择 NAR flow/扩散范式，与 MELLE 范式相反。其中 **F5-TTS**（连续 mel + 全 NAR 流匹配）最适合用于拆分 MELLE 的两项独立主张（连续表征 vs 自回归建模），**MegaTTS 3** 的整流流加速策略（PeRFlow，8步）是可借鉴的连续头效率设计。**MaskGCT** 虽采用离散 codec，但作为 NAR 掩码生成的 SOTA 质量基线仍具对照价值。
+
+#### D. 不确定性维度：国模现状与本工作的定位
+
+在所有国产连续-AR-无VQ模型中，**只有 BELLE（清华+上海AI Lab，NIG 证据头）** 触及声学头的不确定性建模——NIG 证据分布提供了动态方差，可作多样性旋钮。然而 **BELLE 并未做校准审计，也未用模型自身置信度做 best-of-N 推理选择**。在离散侧，**GOAT（哈工大+浙大+清华深圳，arXiv:2508.15442）** 是相邻工作：对离散 token 熵与 CER 相关性（Pearson 0.636）的分析构成训练动机，但其核心是离散 token 信息量而非连续高斯方差的校准。
+
+基于此定位本工作的四项贡献：**①校准审计**（首次对连续 mel AR TTS 方差做 ENCE/reliability 分析，国模无先例）与**③自置信推理选择**（无外部模型的 self-NLL best-of-N，国模无先例）属**新颖点**；**②β-NLL 结构改造**（方向与 BELLE-NIG 重叠，但更轻量、含解耦设计）与**④校准随训练恶化**的实证（与 DiTAR/FELLE 的训练动力学分析部分重叠）属**差异性增量**。总体而言，**连续 mel AR TTS 的"方差头校准审计 + 自置信推理选择"组合在国产模型中仍是明显空白**。
+
 ## 3. 方法：诊断 → 结构改造 → 再验证
 
 ### 3.1 诊断：校准审计（A3）

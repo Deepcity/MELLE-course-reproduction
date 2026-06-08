@@ -7,7 +7,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from modules.TransformerEncoderLayer import EncoderLayer
-from eval.losses import beta_nll_loss
+from eval.losses import beta_nll_loss, nig_loss
 from modules.modules import Mel_PreNet, Mel_PostNet, make_pad_mask, NORM_FUN, ACTIVATION_FUN, Qwen2RotaryEmbedding
 
 logger = logging.getLogger(__name__)
@@ -38,9 +38,11 @@ class MELLE(nn.Module):
         transformer_activation='silu', # [silu relu]
         prenet_activation='silu', # [silu relu]
         postnet_activation='silu', # [silu relu]
-        head_type='gaussian', # [gaussian, beta_nll]
+        head_type='gaussian', # [gaussian, beta_nll, nig]
         beta=0.5,
         nll_weight=1.0,
+        nig_lambda=0.01,
+        nig_weight=1.0,
         logvar_clamp=(-7.0, 2.0),
         ):
         super().__init__()
@@ -71,6 +73,8 @@ class MELLE(nn.Module):
         self.head_type = head_type
         self.beta = beta
         self.nll_weight = nll_weight
+        self.nig_lambda = nig_lambda
+        self.nig_weight = nig_weight
         self.mel_decoder = Mel_PostNet(
             odim=self.feature_dim, using_postnet=using_postnet,
             activation=postnet_activation, head_type=head_type, logvar_clamp=logvar_clamp,
@@ -145,7 +149,7 @@ class MELLE(nn.Module):
         encoder_out = encoder_out[:, txt_max_length:]
         stop_logits = self.stop_projection(encoder_out)
 
-        _detach = (self.head_type == "beta_nll")
+        _detach = self.head_type in ("beta_nll", "nig")
         if self.using_postnet:
             outs, mu, logvar, vae_decoder_outs = self.mel_decoder(encoder_out, detach_std=_detach)
         else:
@@ -174,6 +178,15 @@ class MELLE(nn.Module):
             var_term = self.nll_weight * beta_nll_loss(
                 mu.view(-1, self.feature_dim), logvar.view(-1, self.feature_dim),
                 mel_target.view(-1, self.feature_dim), beta=self.beta, reduction="sum")
+        elif self.head_type == "nig":
+            fd = self.feature_dim
+            nu, alpha, beta = self.mel_decoder.last_nig
+            nu = nu.masked_select(target_choice).view(-1, fd)
+            alpha = alpha.masked_select(target_choice).view(-1, fd)
+            beta = beta.masked_select(target_choice).view(-1, fd)
+            var_term = self.nig_weight * nig_loss(
+                mu.view(-1, fd), nu, alpha, beta, mel_target.view(-1, fd),
+                lam=self.nig_lambda, reduction="sum")
         else:
             loss_logvar = (- (1 + logvar - (mu-mel_target).pow(2) - logvar.exp())).sum()
             var_term = 5e-2 * loss_logvar
