@@ -98,7 +98,10 @@ blockquote { border-left: 3px solid #ccc; margin: 8px 0; padding: 2px 12px; colo
 <nav id="TOC" role="doc-toc">
 <ul>
 <li><a href="#摘要">摘要</a></li>
-<li><a href="#引言与背景">1. 引言与背景</a></li>
+<li><a href="#引言与背景">1. 引言与背景</a>
+<ul>
+<li><a href="#动机校准不确定性能解决-tts-的什么问题">1.1 动机：校准不确定性能解决 TTS 的什么问题</a></li>
+</ul></li>
 <li><a href="#相关工作与原创点定位">2. 相关工作与原创点定位</a>
 <ul>
 <li><a href="#国产模型在-melle-设计空间中的分布">2.1 国产模型在 MELLE 设计空间中的分布</a></li>
@@ -141,6 +144,15 @@ blockquote { border-left: 3px solid #ccc; margin: 8px 0; padding: 2px 12px; colo
 <li>训练损失 <code>L = L1 + L2 + 5e-2·L_KL − 1.0·spec_flux + BCE_stop</code>，其中方差仅由一个权重 5e-2 的弱 KL 风格项弱监督。</li>
 </ul>
 <p>这意味着 MELLE 每帧都给出一个“我有多不确定”的估计。<strong>本工作的出发点</strong>：这个不确定性可信吗？若不可信，能否通过结构改造让它可信，并加以利用？</p>
+<h3 id="动机校准不确定性能解决-tts-的什么问题">1.1 动机：校准不确定性能解决 TTS 的什么问题</h3>
+<p>需要强调：本文做的<strong>不是让模型变不自信，而是把它虚高的自信校正成诚实的自信（校准）</strong>。MELLE 的方差头病在<strong>到处声称“几乎不会错”（σ²≈0），哪怕它正在出错</strong>——即过度自信。把它校正，直接对应连续自回归 TTS 的四个具体问题：</p>
+<ol type="1">
+<li><strong>过平滑（over-smoothing）</strong>：每帧从 <code>N(μ, σ²)</code> 采样，σ² 控制注入多少自然变化。方差塌缩 ⇒ 近乎确定地输出均值 μ ⇒ 生成“被平均掉”的 mel，声音发闷、缺细节。本文实测 <strong>GV-ratio ≪ 1</strong> 即此症；这也是回归式 TTS 历来弱于 GAN/扩散/flow 的根因。校准并抬高方差可直接缓解（§5.5 温度曲线：β-NLL 的动态范围远宽于高斯头）。</li>
+<li><strong>幻听/鲁棒性盲区</strong>：AR TTS 的漏字/重复/念错多发生在模型“没把握”处（生僻词、对齐歧义、长句）。方差过自信 ⇒ 模型<strong>标不出“我这里没把握”</strong>，既难预测也难防。校准后等于装上“哪里危险”的探针（与离散侧 GOAT 的“不确定性↔︎错误率”一致）。</li>
+<li><strong>缺少免外部模型的质量自检</strong>：MELLE 自身的 best-of-N 要靠<strong>外部 WavLM 说话人相似度</strong>从 5 个候选里挑——它自己挑不了。校准后用模型自身置信度即可挑（self-NLL best-of-N），并支持选择性合成（低置信样本自动重生成/人工复核）。本文实测句级自置信↔︎真实误差相关性：高斯头仅 ~0.12，β-NLL 升到 ~0.45，即“校准后模型真知道自己哪句没把握”。</li>
+<li><strong>多样性不可控</strong>：同一文本对应多种合理韵律（一对多）；有意义的逐帧方差才能让“采样温度”成为有效旋钮，权衡自然度↔︎稳定性。方差塌缩时该旋钮形同虚设。</li>
+</ol>
+<p>一句话：MELLE 把本可用于<strong>抗过平滑、定位幻听、做自检、控多样性</strong>的不确定性信号，因过度自信而失真/浪费；本文的校准（β-NLL；以及作为国模对照引入的 NIG 证据头）就是把这个信号修好，从而对症上述四点。</p>
 <h2 id="相关工作与原创点定位">2. 相关工作与原创点定位</h2>
 <blockquote>
 <p>本工作不追求绝对新颖，而是展示对模型结构的修改与系统的诊断—改造—验证闭环。</p>
@@ -347,7 +359,13 @@ blockquote { border-left: 3px solid #ccc; margin: 8px 0; padding: 2px 12px; colo
 <h3 id="诊断校准审计a3">3.1 诊断：校准审计（A3）</h3>
 <p>以 teacher-forced 前向得到逐帧对齐的 <code>(mu, logvar, y)</code>（<code>MELLE.calibration_forward</code>），避免自回归漂移带来的对齐问题。指标： - <strong>ENCE</strong>（期望归一化校准误差，Levi et al. 2019）； - <strong>reliability 图</strong>：按预测方差分箱，比较“根号预测方差(RMV)”与“根号实测平方误差(RMSE)”； - 逐帧 <code>pearson(logvar, log 平方误差)</code>；句级 <code>pearson/spearman(均值logvar, 均值误差)</code>。</p>
 <h3 id="结构改造异方差-β-nll-方差头a4">3.2 结构改造：异方差 β-NLL 方差头（A4）</h3>
-<p><strong>病因</strong>：L1/L2 重建作用在含采样噪声的输出上，模型为降噪而把 <code>logvar</code> 压到极小（塌缩）；方差从未被训练去匹配真实误差。<strong>三处改造</strong>：</p>
+<p><strong>根因：MELLE 的方差为何会过自信。</strong> 方差以两种“错误的方式”进入损失，叠加导致它既塌缩、又无法校准：</p>
+<ol type="1">
+<li><strong>重建压力把方差往下压（主导力）</strong>：L1/L2 作用在<strong>含采样噪声的输出</strong> <code>vae_decoder_outs = μ + exp(0.5·logvar)·ε + vae(...)</code> 上。注入噪声（大 σ）只会增大 L1/L2，于是梯度持续把 <code>logvar → −∞</code>（σ→0）以最小化这部分噪声——模型因此学到“把方差预测得极小，让采样输出≈μ”。</li>
+<li><strong>唯一约束方差的项又弱又偏</strong>：MELLE 中直接约束 <code>logvar</code> 的只有权重 <strong>5e-2</strong> 的 <code>loss_logvar = −Σ(1+logvar−(μ−y)²−exp(logvar))</code>。它本质是把方差拉向<strong>固定单位方差先验</strong>的 KL 式正则：(a) 权重太小，压不过第 1 条；(b) 目标偏了——它不让 σ² 去匹配<strong>真实逐帧误差</strong> (y−μ)²。<strong>整个损失里没有任何一项是正确的异方差似然</strong>（即让 σ² 预测 (y−μ)²）。于是方差既无力抵抗塌缩，也没有被校准的信号。</li>
+<li><strong>越训越糟（与 §5.2 一致）</strong>：随训练 μ 越来越准，第 1 条“压 σ”的压力持续存在，弱 KL 项拦不住，故校准误差随步数单调增大（实测 ENCE 5k→50k 单调上升）。这解释了为什么“训练更久”反而让不确定性更不可信。</li>
+</ol>
+<p><strong>对症的三处改造（每条针对一个根因）</strong>：</p>
 <ol type="1">
 <li><strong>独立方差头</strong>：把 <code>logvar</code> 从共享线性中拆出，用专用 2 层 MLP（<code>hidden→256→80</code>, SiLU）预测，并钳制 <code>logvar∈[−7,2]</code>。</li>
 <li><strong>β-NLL 目标</strong>：以 <code>L_βNLL = mean( stop_grad(var^β) · 0.5·[log2π + logvar + (y−mu)²/var] )</code>（β=0.5） 取代权重 5e-2 的弱 KL 项，使 <code>logvar</code> 真正预测逐帧误差；detached 的 <code>var^β</code> 权重防止方差塌缩/爆炸（Seitzer 2022）。</li>
