@@ -1,7 +1,8 @@
 """A1: global sampling-temperature characterization (GV-ratio / diversity)."""
 import argparse, json, os
-import numpy as np, torch, matplotlib
-matplotlib.use("Agg"); import matplotlib.pyplot as plt
+import numpy as np, torch
+from eval.plotstyle import C_BETANLL
+import matplotlib.pyplot as plt
 from modules.traing_utils import get_fbank_from_wav, set_seed
 from transformers import LlamaTokenizerFast
 from eval.metrics_lib import gv_ratio, frame_variability, sample_diversity
@@ -16,6 +17,7 @@ def main():
     ap.add_argument('--device', default='cuda:0'); ap.add_argument('--limit', type=int, default=60)
     ap.add_argument('--temps', default='0.0,0.3,0.5,0.7,1.0,1.3'); ap.add_argument('--tag', default='betanll')
     ap.add_argument('--div_samples', type=int, default=2)
+    ap.add_argument('--max_length', type=int, default=2000)
     a = ap.parse_args(); set_seed(111)
     temps = [float(t) for t in a.temps.split(',')]
     tok = LlamaTokenizerFast.from_pretrained('hf-internal-testing/llama-tokenizer',
@@ -32,7 +34,7 @@ def main():
             samples = []
             for s in range(a.div_samples):
                 set_seed(2000 + s)
-                gen = m.inference(pm, txt, max_length=2000, temp=tmp)[0].cpu().numpy()
+                gen = m.inference(pm, txt, max_length=a.max_length, temp=tmp)[0].cpu().numpy()
                 samples.append(gen)
             gvs.append(gv_ratio(samples[0], gt)); fvs.append(frame_variability(samples[0]))
             divs.append(sample_diversity(samples))
@@ -45,7 +47,7 @@ def main():
     xs = temps
     fig, ax = plt.subplots(1, 3, figsize=(13, 4))
     for i, key in enumerate(['gv_ratio', 'frame_var', 'diversity']):
-        ax[i].plot(xs, [out[str(t)][key] for t in temps], 'o-'); ax[i].set_xlabel('temperature')
+        ax[i].plot(xs, [out[str(t)][key] for t in temps], 'o-', color=C_BETANLL); ax[i].set_xlabel('temperature')
         ax[i].set_title(key)
     fig.suptitle(f'{a.tag}: global temperature characterization'); fig.tight_layout()
     fig.savefig(f'report/figs/temp_sweep_{a.tag}.png', dpi=160)

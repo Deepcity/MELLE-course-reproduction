@@ -1,7 +1,8 @@
 """A2: utterance-level self-confidence predicts error + self-NLL best-of-N."""
 import argparse, json, os
-import numpy as np, torch, matplotlib
-matplotlib.use("Agg"); import matplotlib.pyplot as plt
+import numpy as np, torch
+from eval.plotstyle import C_BETANLL, C_RELEASED, C_ORACLE
+import matplotlib.pyplot as plt
 from modules.traing_utils import get_fbank_from_wav, set_seed
 from transformers import LlamaTokenizerFast
 from eval.metrics_lib import mel_l2, self_nll, pearson, spearman, bootstrap_ci
@@ -15,6 +16,7 @@ def main():
     ap.add_argument('--generate_json', default='data/librispeech_testclean_generate.local.jsonl')
     ap.add_argument('--device', default='cuda:0'); ap.add_argument('--limit', type=int, default=200)
     ap.add_argument('--num_samples', type=int, default=5); ap.add_argument('--tag', default='betanll')
+    ap.add_argument('--max_length', type=int, default=2000)
     a = ap.parse_args(); set_seed(111)
     tok = LlamaTokenizerFast.from_pretrained('hf-internal-testing/llama-tokenizer',
                                              add_bos_token=True, add_eos_token=True)
@@ -29,7 +31,7 @@ def main():
         cand = []
         for s in range(a.num_samples):
             set_seed(1000 + s)
-            mel, mu, lv = m.inference(prompt_mel, txt, max_length=2000, temp=1.0, return_uncertainty=True)
+            mel, mu, lv = m.inference(prompt_mel, txt, max_length=a.max_length, temp=1.0, return_uncertainty=True)
             gen = mel[0].cpu().numpy()
             n = min(gen.shape[0], mu.shape[0])
             conf = self_nll(mu.numpy()[:n], lv.numpy()[:n], gen[:n])
@@ -51,14 +53,14 @@ def main():
     json.dump(res, open(f'report/results/a2_{a.tag}.json', 'w'), indent=2)
     print(json.dumps(res, indent=2))
     fig, ax = plt.subplots(figsize=(5, 4))
-    ax.scatter(conf_all, err_all, s=12, alpha=.6)
+    ax.scatter(conf_all, err_all, s=16, alpha=.6, color=C_BETANLL)
     ax.set_xlabel('self-NLL (lower = more confident)'); ax.set_ylabel('mel L2 to GT')
     ax.set_title(f'{a.tag}: self-confidence vs error (Spearman {r_s:.3f})')
     fig.tight_layout(); fig.savefig(f'report/figs/selfconf_scatter_{a.tag}.png', dpi=160)
     fig2, ax2 = plt.subplots(figsize=(5, 4))
     ax2.bar(['random', 'self-NLL', 'oracle(err)'],
             [res['mel_l2_random'], res['mel_l2_selected'], res['mel_l2_oracle']],
-            color=['gray', 'tab:blue', 'tab:green'])
+            color=[C_RELEASED, C_BETANLL, C_ORACLE])
     ax2.set_ylabel('mean mel L2 (lower better)'); ax2.set_title(f'{a.tag}: best-of-{a.num_samples}')
     fig2.tight_layout(); fig2.savefig(f'report/figs/bestofn_bar_{a.tag}.png', dpi=160)
 
