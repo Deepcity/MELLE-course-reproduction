@@ -52,10 +52,10 @@ def fig_ence_overconf():
     ence = [r[2]["ence"] for r in rows]
     over = [r[2]["sq_err_mean"] / r[2]["pred_var_mean"] for r in rows]
     spear = [r[2]["utt_spearman"] for r in rows]
-    fig, ax = plt.subplots(1, 3, figsize=(13.5, 4.2))
-    for a, vals, title, fmt in [(ax[0], ence, "ENCE (lower=better)", "{:.2f}"),
-                                (ax[1], over, "overconfidence  sq_err/pred_var (1=calibrated)", "{:.0f}x"),
-                                (ax[2], spear, "utt self-conf vs error (Spearman, higher=better)", "{:.2f}")]:
+    fig, ax = plt.subplots(1, 3, figsize=(13.5, 4.6))
+    for a, vals, title, fmt in [(ax[0], ence, "ENCE\n(lower = better)", "{:.2f}"),
+                                (ax[1], over, "overconfidence = sq_err / pred_var\n(1 = calibrated)", "{:.0f}x"),
+                                (ax[2], spear, "utterance self-conf vs error\n(Spearman, higher = better)", "{:.2f}")]:
         a.bar(labs, vals, color=cols)
         for i, v in enumerate(vals):
             a.text(i, v, fmt.format(v), ha="center", va="bottom", fontsize=11)

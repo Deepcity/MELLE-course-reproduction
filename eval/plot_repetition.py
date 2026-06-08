@@ -51,14 +51,14 @@ def fig_train_vs_test(recs):
     a10 = [agg(recs, g, 1.0) for g in groups]
     fig, ax = plt.subplots(1, 3, figsize=(13.5, 4.2))
     for k, (key, title) in enumerate([("hit_max", "never-stopped rate"),
-                                      ("repeat", "repeat_peak (repetition)"),
-                                      ("mel_l2", "mel-L2 to GT (free-running, noisy proxy)")]):
+                                      ("repeat", "repeat_peak (repetition strength)"),
+                                      ("mel_l2", "mel L2 to GT (rough quality proxy)")]):
         vals = [(x[key] if x else 0) for x in a10]
         ax[k].bar(labs, vals, color=cols)
         for i, v in enumerate(vals):
             ax[k].text(i, v, f"{v:.2f}", ha="center", va="bottom", fontsize=10)
         ax[k].set_title(title)
-    fig.suptitle("Temperature 1.0: in-domain (train) vs OOD (test), common-phrase vs control")
+    fig.suptitle("Temperature 1.0: in-domain (train) vs unseen (test), common-phrase vs control")
     fig.tight_layout(); fig.savefig(f"{FIG}/rep_train_vs_test.png", dpi=200); plt.close(fig)
 
 
