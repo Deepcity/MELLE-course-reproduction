@@ -14,7 +14,9 @@ def nig_loss(gamma, nu, alpha, beta, target, lam=0.01, reduction="sum"):
       L = NLL(Student-t) + lam * |y - gamma| * (2*nu + alpha)   (evidence regularizer)
     Caller must pass already-positive nu/alpha(>1)/beta. Returns a scalar (sum to match
     the repo's other losses, which use reduction='sum' and are normalized by frames).
+    Computed in fp32 for AMP stability (lgamma/log are fp16-overflow-prone).
     """
+    gamma = gamma.float(); nu = nu.float(); alpha = alpha.float(); beta = beta.float(); target = target.float()
     om = 2.0 * beta * (1.0 + nu)
     nll = (0.5 * torch.log(math.pi / nu)
            - alpha * torch.log(om)
