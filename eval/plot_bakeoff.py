@@ -2,7 +2,7 @@
 Gracefully skips heads whose result files are not present yet."""
 import json, os
 import numpy as np
-from eval.plotstyle import C_GAUSS, C_BETANLL, C_IDEAL, OKABE_ITO
+from eval.plotstyle import C_GAUSS, C_BETANLL, C_IDEAL, OKABE_ITO, RELIABILITY_KW
 import matplotlib.pyplot as plt
 
 RES, FIG = "report/results", "report/figs"
@@ -33,7 +33,7 @@ def fig_reliability():
             continue
         r = d["reliability"]; rmv = np.array(r["rmv"], float); rmse = np.array(r["rmse"], float)
         ok = np.isfinite(rmv) & np.isfinite(rmse)
-        ax.plot(rmv[ok], rmse[ok], "o-", color=col, label=f'{lab}  ENCE={d["ence"]:.2f}'); n += 1
+        ax.plot(rmv[ok], rmse[ok], color=col, label=f'{lab}  ENCE={d["ence"]:.2f}', **RELIABILITY_KW); n += 1
         lim = max(lim, np.nanmax(rmv[ok]), np.nanmax(rmse[ok]))
     if not n:
         plt.close(fig); return

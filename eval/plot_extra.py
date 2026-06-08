@@ -1,7 +1,7 @@
 """Generate richer comparative figures for the report from existing results."""
 import json, re, os
 import numpy as np
-from eval.plotstyle import C_GAUSS, C_BETANLL, C_RELEASED, C_IDEAL, C_ORACLE, OKABE_ITO
+from eval.plotstyle import C_GAUSS, C_BETANLL, C_RELEASED, C_IDEAL, C_ORACLE, OKABE_ITO, RELIABILITY_KW
 import matplotlib.pyplot as plt
 
 FIG = "report/figs"; RES = "report/results"
@@ -145,7 +145,7 @@ def fig_baseline_reliability():
     rmv = np.array(r["rmv"], float); rmse = np.array(r["rmse"], float)
     ok = np.isfinite(rmv) & np.isfinite(rmse)
     fig, ax = plt.subplots(figsize=(5, 5))
-    ax.plot(rmv[ok], rmse[ok], "o-", color=C_RELEASED, label=f'baseline-50k (ENCE={d["ence"]:.2f})')
+    ax.plot(rmv[ok], rmse[ok], color=C_RELEASED, label=f'baseline-50k (ENCE={d["ence"]:.2f})', **RELIABILITY_KW)
     lim = max(rmv[ok].max(), rmse[ok].max()) * 1.05
     ax.plot([0, lim], [0, lim], "k--", alpha=.5, label="ideal (calibrated)")
     ax.set_xlabel("RMV (sqrt predicted variance)"); ax.set_ylabel("RMSE (sqrt observed error)")

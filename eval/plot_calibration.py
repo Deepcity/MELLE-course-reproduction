@@ -1,6 +1,6 @@
 import json, argparse, re
 import numpy as np
-from eval.plotstyle import C_GAUSS, C_BETANLL, C_RELEASED, C_IDEAL, OKABE_ITO
+from eval.plotstyle import C_GAUSS, C_BETANLL, C_RELEASED, C_IDEAL, OKABE_ITO, RELIABILITY_KW
 import matplotlib.pyplot as plt
 
 
@@ -8,7 +8,7 @@ def reliability(ax, path, label, color=None):
     d = json.load(open(path)); r = d["reliability"]
     rmv = np.array(r["rmv"], float); rmse = np.array(r["rmse"], float)
     ok = np.isfinite(rmv) & np.isfinite(rmse)
-    ax.plot(rmv[ok], rmse[ok], "o-", color=color, label=f'{label} (ENCE={d["ence"]:.2f})')
+    ax.plot(rmv[ok], rmse[ok], color=color, label=f'{label} (ENCE={d["ence"]:.2f})', **RELIABILITY_KW)
 
 
 ap = argparse.ArgumentParser()

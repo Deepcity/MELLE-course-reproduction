@@ -46,3 +46,11 @@ C_IDEAL = OKABE_ITO["black"]        # ideal / reference line
 C_ORACLE = OKABE_ITO["green"]       # oracle upper bound
 PALETTE = [OKABE_ITO["blue"], OKABE_ITO["orange"], OKABE_ITO["green"],
            OKABE_ITO["vermillion"], OKABE_ITO["purple"], OKABE_ITO["skyblue"]]
+
+# Shared marker/line style for reliability-diagram polylines (RMV vs RMSE).
+# The baseline (gaussian) bins collapse into a tight low-RMV cluster; large solid
+# markers blob together and hide the connecting line. Small hollow markers keep
+# overlapping points distinct and let the whole polyline stay visible. Used by
+# every reliability figure so they stay synchronized.
+RELIABILITY_KW = dict(marker="o", markersize=4, markerfacecolor="white",
+                      markeredgewidth=1.3, linewidth=1.7)
