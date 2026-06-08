@@ -54,7 +54,7 @@ def fig_loss():
 
 # ---- Fig E2: ENCE + overconfidence comparison bars ----
 def fig_ence():
-    items = [("Released\n(50k, gaussian)", "calib_baseline_step50000.json"),
+    items = [("Baseline\n(50k, gaussian)", "calib_baseline_step50000.json"),
              ("Gauss-rerun\n(6k)", "calib_gauss_rerun_step6000.json"),
              ("beta-NLL\n(6k, ours)", "calib_betanll_step6000.json")]
     labels, ences, over = [], [], []
@@ -76,7 +76,7 @@ def fig_logvar_hist():
     dr = np.load(f"{RES}/dump_released.npz"); dg = np.load(f"{RES}/dump_gauss.npz"); db = np.load(f"{RES}/dump_betanll.npz")
     fig, ax = plt.subplots(figsize=(7, 4))
     bins = np.linspace(-7, 2, 80)
-    ax.hist(dr["logvar"], bins=bins, density=True, alpha=.5, label="released-50k (gaussian)", color=C_RELEASED)
+    ax.hist(dr["logvar"], bins=bins, density=True, alpha=.5, label="baseline-50k (gaussian)", color=C_RELEASED)
     ax.hist(dg["logvar"], bins=bins, density=True, alpha=.5, label="gauss-rerun-6k", color=C_GAUSS)
     ax.hist(db["logvar"], bins=bins, density=True, alpha=.5, label="beta-NLL-6k (ours)", color=C_BETANLL)
     ax.set_xlabel("predicted logvar"); ax.set_ylabel("density")
@@ -139,17 +139,17 @@ def fig_a2():
     fig.tight_layout(); fig.savefig(f"{FIG}/a2_compare.png", dpi=160); plt.close(fig)
 
 
-# ---- Fig E0: baseline-only reliability (released-50k), for the diagnosis section ----
+# ---- Fig E0: baseline-only reliability (50k-step gaussian), for the diagnosis section ----
 def fig_baseline_reliability():
     d = jload(f"{RES}/calib_baseline_step50000.json"); r = d["reliability"]
     rmv = np.array(r["rmv"], float); rmse = np.array(r["rmse"], float)
     ok = np.isfinite(rmv) & np.isfinite(rmse)
     fig, ax = plt.subplots(figsize=(5, 5))
-    ax.plot(rmv[ok], rmse[ok], "o-", color=C_RELEASED, label=f'released-50k (ENCE={d["ence"]:.2f})')
+    ax.plot(rmv[ok], rmse[ok], "o-", color=C_RELEASED, label=f'baseline-50k (ENCE={d["ence"]:.2f})')
     lim = max(rmv[ok].max(), rmse[ok].max()) * 1.05
     ax.plot([0, lim], [0, lim], "k--", alpha=.5, label="ideal (calibrated)")
     ax.set_xlabel("RMV (sqrt predicted variance)"); ax.set_ylabel("RMSE (sqrt observed error)")
-    ax.set_title("Baseline reliability (released model): far below ideal = overconfident")
+    ax.set_title("Baseline reliability (50k-step gaussian): far below ideal = overconfident")
     ax.legend(); fig.tight_layout(); fig.savefig(f"{FIG}/reliability_baseline.png", dpi=160); plt.close(fig)
 
 

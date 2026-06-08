@@ -41,7 +41,7 @@ OKABE_ITO = {
 # Consistent role -> color mapping used across all report figures
 C_GAUSS = OKABE_ITO["orange"]       # gaussian (baseline) head
 C_BETANLL = OKABE_ITO["blue"]       # beta-NLL (ours) head
-C_RELEASED = OKABE_ITO["grey"]      # the released 50k model
+C_RELEASED = OKABE_ITO["grey"]      # the 50k-step gaussian baseline
 C_IDEAL = OKABE_ITO["black"]        # ideal / reference line
 C_ORACLE = OKABE_ITO["green"]       # oracle upper bound
 PALETTE = [OKABE_ITO["blue"], OKABE_ITO["orange"], OKABE_ITO["green"],
