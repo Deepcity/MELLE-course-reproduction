@@ -10,7 +10,7 @@ C_NIG = OKABE_ITO["purple"]
 HEADS = [  # (key, tag, label, color)
     ("gauss", "Gaussian (MELLE)", C_GAUSS),
     ("betanll", "beta-NLL (ours)", C_BETANLL),
-    ("nig", "NIG (BELLE/国模)", C_NIG),
+    ("nig", "NIG (BELLE)", C_NIG),
 ]
 
 
