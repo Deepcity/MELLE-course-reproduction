@@ -37,55 +37,16 @@ MELLE 是连续 mel 自回归零样本 TTS：以文本为前缀，自回归地�
 
 ## 2. 相关工作与原创点定位
 
-> 本工作不追求绝对新颖，而是展示对模型结构的修改与系统的诊断—改造—验证闭环。
+本工作不追求绝对新颖，而是围绕一个具体缺口展开"诊断—改造—验证"闭环：连续 mel 自回归 TTS 的逐帧方差是否校准、能否在推理期被模型自身利用。下表只列与本工作**直接发生关系**的四项工作（基线、灵感来源、近邻、被迁移的技巧），其余国产模型的全景分布见附录 B。
 
-| 工作 | 它做了什么 | 与本工作的区别（delta） |
+| 工作 | 与本工作的关系 | 我们做了什么不同 |
 |---|---|---|
-| **MELLE** (2407.08551) | 固定温度用自预测 σ 采样；best-of-N 用**外部** WavLM 说话人相似度选择；无校准分析 | 用**模型自身**不确定性做选择；首次校准审计；**改造方差头的训练目标与结构** |
-| **GOAT** (2508.15442) | 离散 token 熵 ↔ CER 相关（Spearman 0.649），仅作训练动机 | 连续高斯 `logvar`，且在推理期真正用于选择；并做结构改造 |
-| **BELLE** (2510.24372) | 用 NIG 证据深度学习头生成更丰富方差（方差作多样性旋钮） | 不引入完整 NIG，用更轻的 **β-NLL 异方差头**直击塌缩；**先审计、再改造、再审计**形成闭环；BELLE 无校准、无自置信选择 |
-| **β-NLL** (Seitzer et al. 2022, 2203.09168) | 异方差回归中防方差塌缩的通用训练技巧 | 将其**迁移并适配**到连续 mel 自回归 TTS 的逐帧方差头（含解耦设计），非首创该技巧 |
+| **MELLE** (2407.08551) | 基线：固定温度按自预测 σ 采样，best-of-N 靠**外部** WavLM 相似度选择，无校准分析 | 我们改用**模型自身**不确定性做选择，并首次对其方差头做校准审计 |
+| **BELLE** (2510.24372) | 灵感来源：用 NIG 证据头替 MELLE 高斯头、产生动态方差，启发我们"换头" | 我们不引入完整 NIG，而用更轻的 **β-NLL 异方差头**直击塌缩；并补上 BELLE 缺失的校准审计与自置信选择 |
+| **GOAT** (2508.15442) | 近邻：离散 token 熵 ↔ CER 相关性（仅作训练动机） | 我们处理的是**连续高斯 logvar**，且在推理期真正用于选择 |
+| **β-NLL** (Seitzer et al. 2022, 2203.09168) | 被迁移的技巧：异方差回归防方差塌缩的通用训练法 | 我们将其**迁移并适配**到连续 mel AR TTS 的逐帧方差头（含解耦设计），非首创该技巧 |
 
-### 2.1 国产模型在 MELLE 设计空间中的分布
-
-将 MELLE 的设计空间分解为三轴——**声学表征（连续 vs 离散 codec）× 生成范式（AR vs NAR/flow/扩散）× 声学头（高斯回归 vs 分类/flow/证据/能量）**——可将近年主要国产模型归入以下三个象限：
-
-#### 主表：国产模型与 MELLE 实现接近度
-
-| 模型 | 机构 | 连续/离散 | 范式 | 声学头 | 与 MELLE 接近度 | 引用 |
-|---|---|---|---|---|---|---|
-| **BELLE** | 清华 + 上海AI Lab | 连续（80维 mel） | AR decoder-only | NIG 贝叶斯证据头（四参数，动态方差） | **最近（直接头消融）** | [2510.24372](https://arxiv.org/abs/2510.24372) |
-| **DiTAR** | ByteDance Seed | 连续（VAE latent） | AR（patch 块）+ patch 内双向扩散 | flow-matching 扩散头（LocDiT） | **最近（替代连续头）** | [2502.03930](https://arxiv.org/abs/2502.03930) |
-| **KALL-E** | 西工大 ASLP（谢磊组） | 连续（Flow-VAE latent） | AR decoder-only | 下一分布预测头（μ/σ + KL） | **最近（批评 MELLE 回归假设）** | [2412.16846](https://arxiv.org/abs/2412.16846) |
-| **FELLE** | 南开 + 微软 | 连续（80维 mel） | AR decoder-only | token 级 coarse-to-fine 条件流匹配头 | **最近（MELLE 直接后继，头对头对标）** | [2502.11128](https://arxiv.org/abs/2502.11128) |
-| **VoxCPM** | 清华 + ModelBest | 连续（causal-VAE latent） | 层级 AR（双 LM） | LocDiT 流匹配头 + FSQ 正则瓶颈 | **最近（最强开源连续-AR）** | [2509.24650](https://arxiv.org/abs/2509.24650) |
-| **SLED** | 中科院 ICT + 腾讯 | 连续（Encodec 嵌入不量化） | 纯 AR decoder-only | 能量距离（GED）头 | **最近（理论解释 MELLE flux 损失）** | [2505.13181](https://arxiv.org/abs/2505.13181) |
-| **F5-TTS** | 上交 + 剑桥 | 连续（100维 mel） | 全 NAR flow-matching + DiT | flow 速度场 | 相关（连续同轴，NAR 范式相反） | [2410.06885](https://arxiv.org/abs/2410.06885) |
-| **MegaTTS 3** | 字节 + 浙大 | 连续（WaveVAE latent） | NAR 潜扩散 Transformer | 整流流/flow-matching | 相关（连续无VQ，骨干相反） | [2502.18924](https://arxiv.org/abs/2502.18924) |
-| **MaskGCT** | Amphion / HKUST | 离散（VQ-VAE + RVQ） | 全 NAR 掩码生成 | 掩码 token NLL 分类 | 弱相关（SOTA 质量基线） | [2409.00750](https://arxiv.org/abs/2409.00750) |
-| **CosyVoice 1/2/3** | 阿里 FunAudioLLM | 离散 codec（VQ/FSQ） | AR LM + NAR CFM/DiT | token 分类 → flow mel 解码 | 相关（AR LM 同框架，表征相反） | [2407.05407](https://arxiv.org/abs/2407.05407) / [2412.10117](https://arxiv.org/abs/2412.10117) |
-| **Seed-TTS** | ByteDance Seed | 离散 codec | AR token LM + token 扩散 | 语音 token 分类 → token 扩散 | 相关（MELLE"去VQ"论点的直接对照） | [2406.02430](https://arxiv.org/abs/2406.02430) |
-| **GLM-4-Voice** | 智谱 AI | 离散 codec（单码本 VQ） | AR decoder-only | token 分类 → flow 波形 | 相关（最佳单码本 AR-LM 对照） | [2412.02612](https://arxiv.org/abs/2412.02612) |
-| **Llasa（X-Codec2）** | HKUST Audio | 离散 codec（FSQ 单码本） | AR decoder-only = 纯 LLaMA | softmax token 分类 | 相关（最干净"同骨干、相反表征"头对头） | [X-Codec-2.0](https://github.com/zhenye234/X-Codec-2.0) |
-| **Kimi-Audio** | Moonshot AI | 离散 codec（单码本 VQ） | AR decoder-only + flow 去 token 器 | 语义 token 分类 → flow mel | 相关（AR-LM-over-discrete 典型代表） | [2504.18425](https://arxiv.org/abs/2504.18425) |
-
-#### A. 最像 MELLE：连续 + AR + 无VQ（直接对照基线 / 头部改造灵感）
-
-**DiTAR、BELLE、KALL-E、FELLE、VoxCPM、SLED** 与 MELLE 同属"连续表征 + 因果 AR + 无矢量量化"家族，差别集中在**声学头如何建模逐帧"一对多"分布**，正构成本工作的改造灵感库。**BELLE**（清华+上海AI Lab）用 NIG 贝叶斯证据头替换 MELLE 高斯头，几乎是 MELLE 头的 drop-in 升级、无额外参数，是最直接的"换头"消融对照；**FELLE**（MELLE 直系后继，作者重叠）改用 token 级 coarse-to-fine 流匹配头并与 MELLE 头对头对标（WER 相当、SIM 更优）；**KALL-E**（西工大 ASLP）显式批评 MELLE 的 MAE/MSE 回归假设，改用下一分布预测 + KL 损失；**SLED**（中科院 ICT + 腾讯）采用能量距离（GED）头并从理论上证明 **MELLE 的 spec_flux 损失近似 GED 排斥项**——既是同范式基线也是理解 flux 损失的理论透镜；**DiTAR / VoxCPM**（字节 Seed / 清华+ModelBest）将单步高斯换为 patch 内迭代 LocDiT 扩散头，VoxCPM 还引入 FSQ 可微正则瓶颈并提供最强开源实现（Apache-2.0）。
-
-#### B. AR LM + 离散 codec（VALL-E 路线：主流国模，作"另一条技术路线"对照）
-
-**CosyVoice 1/2/3、Seed-TTS、Kimi-Audio、MiniMax-Speech、Step-Audio、GLM-4-Voice、Baichuan-Audio、Spark-TTS、Llasa、Fish-Speech** 等代表了国产 TTS 最主流的技术路线：与 MELLE 共享 decoder-only AR LM 骨干，但**把 MELLE 删掉的量化加了回来**——用 VQ/RVQ/FSQ 把语音离散化，LM 做分类（交叉熵），再用 flow/扩散 de-tokenizer 或 vocoder 合成波形。其中 **Llasa**（单码本 FSQ，纯 LLaMA，最干净的"同骨干、相反表征"受控对照）和 **CosyVoice2**（流式 SOTA、chunk-aware 因果 flow 解码）是 MELLE 最佳外部质量基线，而 **Baichuan-Audio**（8 层 RVQ 多码本头）正是 MELLE 用单连续高斯帧头所替换的多阶段离散预测的国产代表。
-
-#### C. 连续但非 AR（flow / masked：头部设计可借鉴）
-
-**F5-TTS、MegaTTS 3、Seed-TTS_DiT** 同享连续无VQ表征但选择 NAR flow/扩散范式，与 MELLE 范式相反。其中 **F5-TTS**（连续 mel + 全 NAR 流匹配）最适合用于拆分 MELLE 的两项独立主张（连续表征 vs 自回归建模），**MegaTTS 3** 的整流流加速策略（PeRFlow，8步）是可借鉴的连续头效率设计。**MaskGCT** 虽采用离散 codec，但作为 NAR 掩码生成的 SOTA 质量基线仍具对照价值。
-
-#### D. 不确定性维度：国模现状与本工作的定位
-
-在所有国产连续-AR-无VQ模型中，**只有 BELLE（清华+上海AI Lab，NIG 证据头）** 触及声学头的不确定性建模——NIG 证据分布提供了动态方差，可作多样性旋钮。然而 **BELLE 并未做校准审计，也未用模型自身置信度做 best-of-N 推理选择**。在离散侧，**GOAT（哈工大+浙大+清华深圳，arXiv:2508.15442）** 是相邻工作：对离散 token 熵与 CER 相关性（Pearson 0.636）的分析构成训练动机，但其核心是离散 token 信息量而非连续高斯方差的校准。
-
-基于此定位本工作的四项贡献：**①校准审计**（首次对连续 mel AR TTS 方差做 ENCE/reliability 分析，国模无先例）与**③自置信推理选择**（无外部模型的 self-NLL best-of-N，国模无先例）属**新颖点**；**②β-NLL 结构改造**（方向与 BELLE-NIG 重叠，但更轻量、含解耦设计）与**④校准随训练恶化**的实证（与 DiTAR/FELLE 的训练动力学分析部分重叠）属**差异性增量**。总体而言，**连续 mel AR TTS 的"方差头校准审计 + 自置信推理选择"组合在国产模型中仍是明显空白**。
+综合而言，**连续 mel AR TTS 的"方差头校准审计 + 自置信推理选择"组合在国产模型中仍是明显空白，这正是本工作的定位。**
 
 ## 3. 方法：诊断 → 结构改造 → 再验证
 
@@ -146,6 +107,8 @@ MELLE 是连续 mel 自回归零样本 TTS：以文本为前缀，自回归地�
 
 ![图1 基线（释放模型 step_50000）reliability 图：点远在对角线下方 = 过自信](figs/reliability_baseline.png)
 
+**读图**：此为已发布模型 step_50000、全量 1234 句的可靠性（reliability）图，横轴为 RMV（√预测方差），纵轴为 RMSE（√实测平方误差），灰色实线连接按预测方差分箱后的 15 个点，灰色虚线为对角线即完美校准；判读标准是点越贴近对角线校准越好，落在对角线下方代表预测方差过小、模型过自信。图中所有点都紧贴 RMV≈0.08–0.12 的极窄竖直带，纵向却高悬在 RMSE≈0.59–1.07，整团点云远在对角线左上方、与之严重偏离，末箱更陡升至 1.07，ENCE 高达 5.17；这与数据吻合——预测方差均值仅 0.0114，而实测平方误差均值达 0.440，约相差 39 倍，且逐帧 corr(logvar, log 平方误差)≈-0.025，几乎无逐帧分辨力，仅句级 Pearson/Spearman=0.546/0.468 尚有粗排序能力。综上，该图支撑结论：基线模型预测方差严重低估真实误差、呈系统性过自信，帧级不确定度基本失校准，构成后续改进的出发点。
+
 ### 5.2 校准随训练单调恶化（A3 轨迹）
 
 对 5k/10k/25k/50k 四个 checkpoint（每个 400 句）做同样审计：
@@ -160,6 +123,8 @@ MELLE 是连续 mel 自回归零样本 TTS：以文本为前缀，自回归地�
 **ENCE 随训练单调上升**——在弱 KL 目标下，方差头越训练越过自信。这正是结构改造的直接动机。
 
 ![图2 校准随训练演化：ENCE 单调上升（左轴），logvar 离散度（右轴）](figs/ence_trajectory.png)
+
+**读图**：横轴为训练步数（5k→50k），双纵轴——左轴蓝色实线圆点为 ENCE（期望归一化校准误差），右轴橙色虚线方点为各 checkpoint 帧级 logvar 标准差（即方差表达力，分布越宽越能区分难易帧）；两条曲线均取同一已发布训练过程 4 个 checkpoint、各 400 句的统计。读法上，ENCE 越低越接近理想校准、越好，而 logvar std 反映模型敢不敢输出差异化方差，过低意味着方差趋于"塌缩"为常数。图中蓝线随训练单调抬升，从 5k 的 2.83 一路升至 10k 的 3.83、25k 的 5.19、50k 的 5.54，说明越训练越过自信、校准持续恶化；橙线则先升后微降，由 0.127 升到 0.219、0.314 后在 50k 回落至 0.301，即方差表达力先扩张再略收。该图支撑的结论是：随训练推进 MELLE 的不确定性估计并未改善反而系统性退化，校准误差与方差行为脱钩，早期 checkpoint 反而校准最优。
 
 ### 5.3 结构改造效果：改造前后校准对比（A4 + A3-after）
 
@@ -176,15 +141,15 @@ MELLE 是连续 mel 自回归零样本 TTS：以文本为前缀，自回归地�
 
 ![图3 改造前后 reliability 对照（匹配的 gauss-rerun vs β-NLL，6k 步）：β-NLL 曲线更贴近对角线](figs/reliability_before_after.png)
 
+**读图**：本图为 reliability diagram，横轴 RMV（预测方差开方），纵轴 RMSE（观测误差开方），灰色虚线为对角线代表完美校准；橙色点线为改造前 Gaussian baseline（ENCE=4.13），蓝色点线为改造后 β-NLL（ENCE=1.78），两者均训练 6k 步、仅方差头不同、全量 1234 句。读法是点线越贴近对角线、ENCE 越低，预测方差与真实误差越一致、校准越好。图中橙色点云挤在左侧极窄区间（RMV 约 0.09–0.13），RMSE 约 0.53–0.76，几乎竖直且远悬于对角线左上方，方差被严重低估；蓝色点向右下方明显延展（RMV 约 0.22–0.61，RMSE 约 0.83–1.15），整体更靠近对角线，ENCE 从 4.13 降至 1.78（降约 57%）。这说明 β-NLL 改造让方差头预测范围扩大、与误差量级更匹配，显著改善了不确定度校准。
+
 #### 5.3.1 训练动力学（改造前后对照）
 
-两个模型在**完全相同**的优化设置下训练，唯一差别是方差头与其目标。图6 给出三条曲线：
+两个模型在**完全相同**的优化设置下训练，唯一差别是方差头与其目标。下图给出三条曲线：
 
 ![图4 匹配对训练曲线：总损失 / L1 重建 / 方差项（β-NLL vs gaussian）](figs/train_curves.png)
 
-- **总损失**两者都平稳下降、量级相近，说明训练健康、改造没有破坏可优化性。
-- **L1（重建）**：β-NLL 略高且下降更慢——这是 detach 解耦的直接后果（方差不再借采样噪声"帮"重建），解释了 §5.3 中 β-NLL 重建误差偏高的权衡。
-- **方差项**：两者的方差项含义不同（gaussian 是弱 KL、β-NLL 是 β-NLL），但都被有效优化；β-NLL 的方差项把 `logvar` 推向"匹配真实误差"而非"压到最小"。
+**读图**：本图为匹配对训练曲线对比，三幅子图横轴均为训练步（0–6000），从左到右依次是总损失、L1 重建项、方差项，黄色为 Gaussian-rerun、蓝色为 beta-NLL，两者除方差头外优化设置完全一致。读法：曲线越低、下降越平滑单调、两条收敛越接近越好；先前"闭合曲线"bug 已修复，各曲线现为单调下降段、无回环。可见三幅子图均从高位快速下降后趋于平缓：总损失两者起点约 350（黄）与 620（蓝），末端同量级收敛到约 50–65，蓝线全程略高；L1 子图蓝线（beta-NLL）始终高于黄线且下降更慢，黄线末端约 40、蓝线约 50，符合 detach 解耦使重建梯度被削弱的预期；方差项中黄线（弱 KL）平稳维持在约 13、蓝线（β-NLL）由 85 高位快速降至末端约 8，含义不同但均被有效优化。该图支撑结论：两种方差头在相同设置下总损失收敛相当，β-NLL 因 detach 解耦牺牲少量 L1 重建，但方差被更显著地压低与优化。
 
 #### 5.3.2 校准的三视角对照
 
@@ -192,19 +157,19 @@ MELLE 是连续 mel 自回归零样本 TTS：以文本为前缀，自回归地�
 
 ![图5 ENCE 与过自信倍数对照（越低越好；过自信=1 表示完美校准）](figs/ence_comparison.png)
 
-β-NLL 的 ENCE 与过自信倍数都**显著低于**两个 gaussian 变体——这是本工作最直接的"优化前后"对照。注意释放模型（50k 步、过自信 ~54×）比匹配 gaussian（6k 步、~26×）更过自信，印证 §5.2"校准随训练恶化"。
+**读图**：本图为两子图柱状对照，横轴均为三模型（释放50k高斯、Gauss-rerun 6k、beta-NLL 6k，依次灰/橙/蓝），左图纵轴为校准误差ENCE（越低越好），右图纵轴为"过自信倍数"=实测平方误差/预测方差，并标注虚线1=完美校准（越接近1越好，远高于1表示方差被低估、过度自信）。读图时左图柱越矮、右图柱越贴近底部虚线越好。可见左图三柱递减明显：释放50k=5.17、Gauss 6k=4.13、beta-NLL 6k=1.78，蓝柱仅约灰柱三分之一；右图三柱同向骤降，释放约39×（由sq_err 0.440/pred_var 0.0114算得，最过自信，印证越训越糟）、Gauss约26×（0.338/0.0129）、beta-NLL约7×（0.771/0.116，最接近虚线）。两图一致表明beta-NLL在ENCE与过自信两项上均最优，校准显著改善。
 
 **(ii) 预测方差的分布**：
 
 ![图6 预测 log-variance 分布：gaussian 塌缩成尖峰，β-NLL 展开成更宽、更右移的分布](figs/logvar_hist.png)
 
-gaussian（释放/重训）的 `logvar` 几乎塌缩成 −4.5 附近的尖峰（方差几乎是常数、且极小）；β-NLL 的分布**更宽、整体右移**（方差更大且随帧变化），这正是它能更好表达不确定性的结构原因。
+**读图**：横轴为预测 log-variance、纵轴为密度，三条直方图分别对应 released-50k（gaussian，灰）、gauss-rerun-6k（黄）与 beta-NLL-6k（ours，蓝）；判读方式是分布越宽、可移动范围越大，说明方差越能随帧自适应、表达力越强，而塌缩成尖峰则意味着方差近似常数、退化为同方差。图中可见两条 gaussian 曲线（灰、黄）几乎重叠并塌缩成位于约 -4.5 的窄尖峰，灰峰密度高至约 3.7、黄峰约 3.0，几乎没有横向铺展；蓝色 β-NLL 分布明显更宽、整体右移到约 -2.3 附近，峰值密度仅约 1.1，跨度覆盖约 -3.5 至 -1。量化上 logvar 标准差 gaussian 仅 0.16、β-NLL 达 0.43，约为前者的 2.7 倍。该图支撑的结论是：gaussian 头的预测方差近乎常数且极小、发生塌缩，而 β-NLL 让方差获得显著更宽的逐帧变化空间，不确定性建模的表达力更强。
 
 **(iii) 逐帧校准散点（最直观的"前后对照"）**：
 
 ![图7 逐帧"预测标准差 vs 真实误差"二维密度：理想点应贴红色对角线](figs/var_vs_error.png)
 
-左（gaussian）：所有点挤在 `预测 std≈0.1` 的**竖直窄带**里，无论真实误差是 0 还是 2，预测方差几乎不变——典型的过自信、无判别。右（β-NLL）：点云沿横轴**铺开并向对角线靠拢**——预测方差开始随真实误差变化。虽仍偏过自信（点云整体在对角线下方），但相比左图是质的改善。这张图把"结构改造修复了方差头"讲得最清楚。
+**读图**：本图为逐帧校准散点密度图，横轴是预测标准差 exp(0.5·logvar)、纵轴是真实误差 |y−ŷ|，颜色按 log10 计数表示点密度（紫到黄密度递增），左子图为 Gauss-rerun(6k)、右子图为 beta-NLL(6k, ours)，黑色虚线为理想校准对角线（预测 std = 真实误差）。读法：点云越贴近并铺满对角线、随误差增大预测 std 也增大越好，挤成竖带或长期落在线下方即过自信。可见左图所有点几乎全部压在预测 std≈0.1 附近的极窄竖直带内，真实误差从 0 升到约 2.5 而预测方差几乎不动，呈典型过自信、无判别力；右图点云沿横轴明显铺开至约 0.4~0.6 并向对角线方向抬升，预测方差开始随误差变化，但主体仍位于对角线下方，说明仍偏过自信。该图直观支撑结论：beta-NLL 较 Gaussian 显著改善了方差校准与判别性，但尚未完全消除过自信。
 
 ### 5.4 句级自置信度预测误差（A2）
 
@@ -229,7 +194,12 @@ gaussian（释放/重训）的 `logvar` 几乎塌缩成 −4.5 附近的尖峰�
 **诚实的负结果**：self-NLL 选择**并不优于随机**（胜率 < 0.5），尽管 oracle 表明仍有空间。即模型"知道哪**句**难"（跨句强相关），却**挑不出同一句的最佳那一遍**（句内）——尤其这两个是 6k 步、生成常跑到 max_length 的欠训模型。
 
 ![图8 自置信度(self-NLL) vs 真实误差(mel-L2) 散点（β-NLL，跨句 Spearman 0.65）](figs/selfconf_scatter_betanll.png)
+
+**读图**：横轴为每句的自置信度self-NLL(越低越自信)，纵轴为该句自由生成结果到GT的真实误差mel-L2，每个蓝点代表一句、共n=50句，标题给出跨句Spearman=0.651；读法是看点云是否沿正斜率分布——若模型"自评没把握"的句子(self-NLL高)确实误差更大，则二者正相关、相关系数越高说明置信度越能预测难易。图中绝大多数点聚集在左下角(self-NLL≈0.03–0.11、mel-L2≈3–5)的低误差区，随self-NLL增大到0.14–0.21，点逐渐上移到mel-L2≈11–25的高误差区，整体呈清晰正斜率趋势(仅个别点如self-NLL≈0.17处误差≈6.7略偏低)，与Spearman=0.651(95%CI[0.451,0.800])、Pearson=0.891相吻合。该图支撑结论：β-NLL模型自身的置信度self-NLL与真实生成误差显著正相关，能有效预测"哪句更难"，为后续按置信度筛选采样提供依据。
+
 ![图9 自置信度对照（左：跨句相关性 β-NLL vs gauss；右：句内 best-of-N 三种选择器）](figs/a2_compare.png)
+
+**读图**：本图为自置信度对照,含两子图。左图横轴为两模型(Gauss-rerun、beta-NLL),纵轴0–1,粉柱为Pearson、蓝柱为Spearman,衡量"自报置信度(self-NLL)与真实误差"的跨句相关性(n=50);相关越高、柱越接近1,说明模型越"知道自己哪句差"。右图横轴为best-of-N选择器(random/self-NLL/oracle),纵轴为平均mel-L2(越低越好),橙柱为Gauss-rerun、蓝柱为beta-NLL。读法:左看柱高、右看蓝柱在三选择器间是否下降。可见左图beta-NLL(Pearson0.89、Spearman0.65)整体高于Gauss-rerun(0.78、0.55),即beta-NLL的自置信更可信;右图beta-NLL三柱约6.28(random)/6.28(self-NLL)/5.85(oracle),self-NLL并未低于random(诚实负结果,胜率仅0.28),但oracle更低,留有约0.4的下探空间。该图支撑:模型能跨句判断"哪句难",却挑不出同句多遍采样中的最佳那遍。
 
 ### 5.5 全局温度特征（A1，支撑）
 
@@ -243,9 +213,9 @@ gaussian（释放/重训）的 `logvar` 几乎塌缩成 −4.5 附近的尖峰�
 | 1.0 | 0.167 / 0.087 | 0.270 / 0.119 | 0.355 / 0.168 |
 | 1.3 | 0.258 / 0.105 | 0.341 / 0.149 | 0.463 / 0.224 |
 
-**观察**：(1) GV-ratio 全程 < 1（0.02–0.26），两模型都明显**过平滑**（回归式 TTS 的固有问题，6k 步下更甚）。(2) 温度单调提升 GV-ratio / 帧间动态 / 多样性——是对抗过平滑的有效旋钮；temp=0 时多样性为 0，验证确定性。(3) **β-NLL 对温度的响应远强于 gaussian**：temp=1.0 时 GV-ratio 0.167 vs 0.087、多样性 0.355 vs 0.168。原因正是 §5.3 的结构改造——β-NLL 预测的方差更大、更有表达力（logvar std 0.43 vs 0.16），于是温度缩放这部分方差时**动态范围更宽**。即：改造不仅改善了校准，还让"温度"成为更可用的可控旋钮。
-
 ![图10 全局温度扫描对照（β-NLL vs gaussian：GV-ratio / 帧间变化度 / 多样性 vs 温度）](figs/temp_overlay.png)
+
+**读图**：三联子图横轴均为采样温度（0、0.3、0.7、1.0、1.3），纵轴自左至右分别是 GV-ratio（过平滑指标，越接近 1 越不平滑）、帧间变化度、N 样本多样性；橙色圆点为 Gaussian-rerun 基线，蓝色方块为 β-NLL（ours）。读法是三项均"越高越好"：GV-ratio 越靠近 1 表示越不过平滑，帧间变化与多样性越大表示生成越丰富。图中三幅子图均随温度单调上升，且 temp=0 时多样性两者都为 0（确定性采样）；蓝线斜率明显陡于橙线，β-NLL 的 GV-ratio 从 0.023 升到 0.258、多样性从 0 升到 0.463，而 Gaussian 仅由 0.063 升到 0.105、多样性升到 0.224；在 temp=1.0 处 β-NLL 的 GV-ratio 0.167 对 0.087、多样性 0.355 对 0.168，约为基线两倍。需注意 GV-ratio 全程仍 <1（0.02~0.26），说明两者均存在过平滑。该图支撑结论：β-NLL 因预测方差更大、表达力更强，温度缩放的动态范围更宽，可控性优于 Gaussian。
 
 ### 5.6 可复现性发现（真实代码缺陷）
 
@@ -305,3 +275,36 @@ python -m eval.temp_sweep --ckpt <ckpt> --temps 0.0,0.3,0.5,0.7,1.0,1.3 ...
 ```
 
 超参与每次运行的 `args.json`、原始数值见仓库 `report/results/*.json`。
+
+## 附录 B：国产模型在 MELLE 设计空间中的分布（参考）
+
+本附录仅作参考性背景，正文（§2）不展开；完整国模地图与逐条核验见 `docs/related_work_cn_models.md`。将 MELLE 的设计空间分解为三轴——**声学表征（连续 vs 离散 codec）× 生成范式（AR vs NAR/flow/扩散）× 声学头（高斯回归 vs 分类/flow/证据/能量）**——近年主要国产模型的分布如下。
+
+### B.1 主表：国产模型与 MELLE 实现接近度
+
+| 模型 | 机构 | 连续/离散 | 范式 | 声学头 | 与 MELLE 接近度 | 引用 |
+|---|---|---|---|---|---|---|
+| **BELLE** | 清华 + 上海AI Lab | 连续（80维 mel） | AR decoder-only | NIG 贝叶斯证据头（四参数，动态方差） | **最近（直接头消融）** | [2510.24372](https://arxiv.org/abs/2510.24372) |
+| **DiTAR** | ByteDance Seed | 连续（VAE latent） | AR（patch 块）+ patch 内双向扩散 | flow-matching 扩散头（LocDiT） | **最近（替代连续头）** | [2502.03930](https://arxiv.org/abs/2502.03930) |
+| **KALL-E** | 西工大 ASLP（谢磊组） | 连续（Flow-VAE latent） | AR decoder-only | 下一分布预测头（μ/σ + KL） | **最近（批评 MELLE 回归假设）** | [2412.16846](https://arxiv.org/abs/2412.16846) |
+| **FELLE** | 南开 + 微软 | 连续（80维 mel） | AR decoder-only | token 级 coarse-to-fine 条件流匹配头 | **最近（MELLE 直接后继，头对头对标）** | [2502.11128](https://arxiv.org/abs/2502.11128) |
+| **VoxCPM** | 清华 + ModelBest | 连续（causal-VAE latent） | 层级 AR（双 LM） | LocDiT 流匹配头 + FSQ 正则瓶颈 | **最近（最强开源连续-AR）** | [2509.24650](https://arxiv.org/abs/2509.24650) |
+| **SLED** | 中科院 ICT + 腾讯 | 连续（Encodec 嵌入不量化） | 纯 AR decoder-only | 能量距离（GED）头 | **最近（理论解释 MELLE flux 损失）** | [2505.13181](https://arxiv.org/abs/2505.13181) |
+| **F5-TTS** | 上交 + 剑桥 | 连续（100维 mel） | 全 NAR flow-matching + DiT | flow 速度场 | 相关（连续同轴，NAR 范式相反） | [2410.06885](https://arxiv.org/abs/2410.06885) |
+| **MegaTTS 3** | 字节 + 浙大 | 连续（WaveVAE latent） | NAR 潜扩散 Transformer | 整流流/flow-matching | 相关（连续无VQ，骨干相反） | [2502.18924](https://arxiv.org/abs/2502.18924) |
+| **MaskGCT** | Amphion / HKUST | 离散（VQ-VAE + RVQ） | 全 NAR 掩码生成 | 掩码 token NLL 分类 | 弱相关（SOTA 质量基线） | [2409.00750](https://arxiv.org/abs/2409.00750) |
+| **CosyVoice 1/2/3** | 阿里 FunAudioLLM | 离散 codec（VQ/FSQ） | AR LM + NAR CFM/DiT | token 分类 → flow mel 解码 | 相关（AR LM 同框架，表征相反） | [2407.05407](https://arxiv.org/abs/2407.05407) / [2412.10117](https://arxiv.org/abs/2412.10117) |
+| **Seed-TTS** | ByteDance Seed | 离散 codec | AR token LM + token 扩散 | 语音 token 分类 → token 扩散 | 相关（MELLE"去VQ"论点的直接对照） | [2406.02430](https://arxiv.org/abs/2406.02430) |
+| **GLM-4-Voice** | 智谱 AI | 离散 codec（单码本 VQ） | AR decoder-only | token 分类 → flow 波形 | 相关（最佳单码本 AR-LM 对照） | [2412.02612](https://arxiv.org/abs/2412.02612) |
+| **Llasa（X-Codec2）** | HKUST Audio | 离散 codec（FSQ 单码本） | AR decoder-only = 纯 LLaMA | softmax token 分类 | 相关（最干净"同骨干、相反表征"头对头） | [X-Codec-2.0](https://github.com/zhenye234/X-Codec-2.0) |
+| **Kimi-Audio** | Moonshot AI | 离散 codec（单码本 VQ） | AR decoder-only + flow 去 token 器 | 语义 token 分类 → flow mel | 相关（AR-LM-over-discrete 典型代表） | [2504.18425](https://arxiv.org/abs/2504.18425) |
+
+### B.2 三类分布解读
+
+**A. 最像 MELLE：连续 + AR + 无VQ（直接对照基线 / 头部改造灵感）。** DiTAR、BELLE、KALL-E、FELLE、VoxCPM、SLED 与 MELLE 同属"连续表征 + 因果 AR + 无矢量量化"家族，差别集中在**声学头如何建模逐帧"一对多"分布**。BELLE 用 NIG 贝叶斯证据头替换高斯头（drop-in、无额外参数），是最直接的"换头"消融对照；FELLE（MELLE 直系后继）改用 token 级 coarse-to-fine 流匹配头并与 MELLE 头对头对标（WER 相当、SIM 更优）；KALL-E 显式批评 MELLE 的 MAE/MSE 回归假设，改用下一分布预测 + KL；SLED 采用能量距离（GED）头并证明 **MELLE 的 spec_flux 损失近似 GED 排斥项**；DiTAR / VoxCPM 将单步高斯换为 patch 内迭代 LocDiT 扩散头，VoxCPM 还引入 FSQ 可微正则瓶颈并提供最强开源实现（Apache-2.0）。
+
+**B. AR LM + 离散 codec（VALL-E 路线：主流国模，另一条技术路线对照）。** CosyVoice 1/2/3、Seed-TTS、Kimi-Audio、MiniMax-Speech、Step-Audio、GLM-4-Voice、Baichuan-Audio、Spark-TTS、Llasa、Fish-Speech 等代表国产 TTS 最主流路线：与 MELLE 共享 decoder-only AR LM 骨干，但**把 MELLE 删掉的量化加了回来**——用 VQ/RVQ/FSQ 离散化语音，LM 做分类（交叉熵），再用 flow/扩散 de-tokenizer 或 vocoder 合成波形。其中 Llasa（单码本 FSQ，纯 LLaMA）是最干净的"同骨干、相反表征"受控对照，CosyVoice2（流式 SOTA、chunk-aware 因果 flow 解码）是最佳外部质量基线，Baichuan-Audio（8 层 RVQ 多码本头）则是 MELLE 单连续高斯帧头所替换的多阶段离散预测的国产代表。
+
+**C. 连续但非 AR（flow / masked：头部设计可借鉴）。** F5-TTS、MegaTTS 3、Seed-TTS_DiT 同享连续无VQ表征但选择 NAR flow/扩散范式，与 MELLE 范式相反。F5-TTS（连续 mel + 全 NAR 流匹配）最适合用于拆分 MELLE 的两项独立主张（连续表征 vs 自回归建模），MegaTTS 3 的整流流加速策略（PeRFlow，8步）是可借鉴的连续头效率设计；MaskGCT 虽用离散 codec，但作为 NAR 掩码生成 SOTA 质量基线仍具对照价值。
+
+**D. 不确定性维度上的现状。** 在所有国产连续-AR-无VQ模型中，仅 BELLE（NIG 证据头）触及声学头的不确定性建模，但其并未做校准审计、也未用模型自身置信度做 best-of-N 推理选择；离散侧的 GOAT（哈工大+浙大+清华深圳，arXiv:2508.15442）是近邻工作，但其核心是离散 token 信息量而非连续高斯方差的校准。这一现状即为本工作（正文 §2）所定位的空白。
