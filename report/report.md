@@ -3,13 +3,13 @@ title: "MELLE（Autoregressive Speech Synthesis without Vector Quantization，�
 date: "2026-06"
 ---
 
-> 课程结业报告 · 基于 MELLE（模型名；原论文为 Autoregressive Speech Synthesis without Vector Quantization，意为“无矢量量化的自回归语音合成”）的非官方复现。诊断与改造主要在 LibriSpeech train-clean-100 上完成；§5.8 在 train-960（960 小时）上复核三种方差头（均 2×A100 80GB）。本文只讨论同设置下的相对效果、相关性与校准结果；模型未训练至论文的 50k 小时规模，因此不与论文的词错误率（Word Error Rate，WER）1.47% 这一绝对指标比较。
+> 课程结业报告 · 基于 MELLE（模型名；原论文为 Autoregressive Speech Synthesis without Vector Quantization，意为“无矢量量化的自回归语音合成”）的非官方复现。诊断与改造主要在 LibriSpeech train-clean-100 上完成；§5.7 在 train-960（960 小时）上复核三种方差头（均 2×A100 80GB）。本文只讨论同设置下的相对效果、相关性与校准结果；模型未训练至论文的 50k 小时规模，因此不与论文的词错误率（Word Error Rate，WER）1.47% 这一绝对指标比较。
 
 ## 摘要
 
 MELLE 用逐帧对角高斯头预测连续 mel：每帧输出均值 mu 与对数方差 logvar，并通过重参数化采样。这个头让模型在每一帧都给出不确定性估计，但原始论文和常规复现并未检验这个估计是否可信。
 
-本报告围绕三件事展开：第一，审计连续自回归文本转语音（Text-to-Speech，TTS）的预测方差，发现基线明显过自信，预测方差约比真实平方误差小 39 倍（期望归一化校准误差，Expected Normalized Calibration Error，ENCE=5.17），逐帧相关性接近 0，且训练越久校准越差；第二，把方差头改为独立的异方差多层感知机（Multilayer Perceptron，MLP），并用 β 加权负对数似然（Beta Negative Log-Likelihood，β-NLL）训练，减少重建损失对方差的压缩；第三，在匹配设置下比较改造前后，并用同一套审计和 best-of-N（从 N 个候选中选最优）实验检验效果。报告还记录了两个影响复现的代码问题：评测期 dropout 未关闭，采样温度在推理中不可达。
+本报告围绕三件事展开：第一，审计连续自回归文本转语音（Text-to-Speech，TTS）的预测方差，发现基线明显过自信，预测方差约比真实平方误差小 39 倍（期望归一化校准误差，Expected Normalized Calibration Error，ENCE=5.17），逐帧相关性接近 0，且训练越久校准越差；第二，把方差头改为独立的异方差多层感知机（Multilayer Perceptron，MLP），并用 β 加权负对数似然（Beta Negative Log-Likelihood，β-NLL）训练，减少重建损失对方差的压缩；第三，在匹配设置下比较改造前后，并用同一套审计和 best-of-N（从 N 个候选中选最优）实验检验效果。
 
 主要结论是：在仅方差头不同、各训练 6000 步的匹配设置下，β-NLL 把 ENCE 从 4.13 降到 1.78，过自信倍数从约 26× 降到约 6.6×，logvar 标准差从 0.16 提升到 0.43。代价也需要说明：重建误差升高，句级置信-误差相关性下降，说明 6k 步预算下校准改善与重建质量之间存在权衡。train-960 的三头对比显示，β-NLL 的幅度校准最好（ENCE 4.15→1.13、过自信 26×→3.8×），正态-逆伽马（Normal-Inverse-Gamma，NIG）证据头的句级排序最好（Spearman 0.54），两者各有优势，均优于原高斯头。
 
@@ -99,7 +99,7 @@ MELLE 是连续 mel 自回归零样本 TTS：以文本为前缀，自回归地�
   - 模型：12 层 / 1024 / 16 头；`norm=layer`, `relu/relu/tanh`，学习率 5e-4，inverse-sqrt 调度。
   - 训练：匹配对各 6000 步，batch_frames=40000，warmup 2500，2×A100 分布式数据并行（Distributed Data Parallel，DDP），仅方差头不同（同种子、同数据、同调度）。
   - 训练效率优化：初始 batch_frames=15000 时图形处理器（Graphics Processing Unit，GPU）欠载；改为 40000 后显存约 52GB/80GB、利用率 94–97%、0.70 s/step，再增大 batch 已无明显收益。匹配对两模型合计约 2.4 GPU-小时。正式训练前先测 step time，比直接沿用默认 batch 更稳妥。
-  - 960h 三头对比（§5.8）：LibriSpeech train-960，gaussian / β-NLL / NIG 各 10000 步，batch_frames=40000，warmup 10000，单卡匹配；仅方差头不同。NIG 使用 BELLE 式 Normal-Inverse-Gamma 证据头（eval/losses.py: nig_loss）。
+  - 960h 三头对比（§5.7）：LibriSpeech train-960，gaussian / β-NLL / NIG 各 10000 步，batch_frames=40000，warmup 10000，单卡匹配；仅方差头不同。NIG 使用 BELLE 式 Normal-Inverse-Gamma 证据头（eval/losses.py: nig_loss）。
   - 指标：以零依赖、确定性指标为主，包括 GV-ratio、帧间 L1 变化度、N 样本多样性（长度对齐）、mel-L2-to-GT（Ground Truth，真实标注）、模型自身 logvar/self-NLL、ENCE/reliability。
   - WER 与音频：HuBERT 自动语音识别（Automatic Speech Recognition，ASR）和 SpeechT5 HiFi-GAN（High-Fidelity Generative Adversarial Network，高保真生成对抗网络）可下载，但该声码器的 mel 约定与 MELLE 的 log10-fbank 不匹配，重建音频无法被 ASR 稳定识别。因此 WER 不作为可信指标；主要结论不依赖它。说话人相似度因 WavLM 自动说话人验证（Automatic Speaker Verification，ASV）权重缺失而省略。
   - **可复现性门禁**：A0 重构后，gaussian 基线在固定种子下生成 mel 与改造前**逐比特一致**（max|Δ|=0，10 句）。
@@ -232,14 +232,7 @@ ENCE 随训练步数单调上升。在当前弱 KL 目标下，方差头越训�
 
 图13 显示三项指标都随温度升高而上升。β-NLL 的变化更明显：GV-ratio 从 0.023 升到 0.258，多样性从 0 升到 0.463；Gaussian 分别只升到 0.105 和 0.224。temp=1.0 时，β-NLL 的 GV-ratio 和多样性约为 Gaussian 的两倍。不过两者 GV-ratio 仍远低于 1，说明过平滑并未消失，只是 β-NLL 给了更宽的温度调节范围。
 
-### 5.6 可复现性发现（真实代码缺陷）
-
-诊断过程中发现并修复两个影响可复现性的缺陷：
-
-1.  **评测期 dropout 未关闭**：`Mel_PreNet` 硬编码 `F.dropout(..., training=True)`，`model.eval()` 下仍注入噪声。修复（`training=self.training`）前后，同种子生成 mel 的平均 |Δ| 达 **0.697** log-mel 单位——即评测期每次生成都被显著噪声污染。
-2.  采样温度推理不可达：reparameterize 的温度硬编码为 1.0，且推理代码丢弃 mu/logvar。本工作将温度暴露为参数，并保留方差信息，作为审计和 best-of-N 的前提。
-
-### 5.7 词错误率（Word Error Rate，WER）/ 音频：声码器约定不匹配（实证）
+### 5.6 词错误率（Word Error Rate，WER）/ 音频：声码器约定不匹配（实证）
 
 在代理重试后，HuBERT ASR（Automatic Speech Recognition，自动语音识别）和 SpeechT5 HiFi-GAN（High-Fidelity Generative Adversarial Network，高保真生成对抗网络）声码器均可下载。本文据此搭建了生成 → 声码器 → HuBERT WER 流水线（eval/wer_gen.py），但实验表明该流水线在本仓库中不可信：
 
@@ -250,7 +243,7 @@ ENCE 随训练步数单调上升。在当前弱 KL 目标下，方差头越训�
 
 因此，本文的主要结论只依赖校准、相关性、过平滑和多样性等零依赖指标；这些指标只需要生成 mel 与仓库内真实标注（Ground Truth，GT）fbank，不受声码器和 ASR 约定影响。原始 960h 复现的 WER 5.69% 来自原作者发布结果，不来自本文这条流水线。
 
-### 5.8 扩展：960h 全量数据上的三种方差头对比（含 NIG（Normal-Inverse-Gamma，正态-逆伽马）证据头）
+### 5.7 扩展：960h 全量数据上的三种方差头对比（含 NIG（Normal-Inverse-Gamma，正态-逆伽马）证据头）
 
 前述实验主要在 train-clean-100 上完成。为了在更大数据规模上复核，并纳入 NIG 证据头，本文在 LibriSpeech train-960 上用匹配设置训练三种模型：gaussian、β-NLL、NIG，各 10000 步（batch_frames=40000、warmup 10000、单卡、同数据同调度），唯一变量仍是方差头。
 
@@ -290,14 +283,14 @@ ENCE 随训练步数单调上升。在当前弱 KL 目标下，方差头越训�
 
 跨方法看，β-NLL 与 NIG 的优势互补：β-NLL 更适合需要绝对方差量级的场景，如温度标定和采样控制；NIG 更适合按难度排序的场景，如选择性合成或样本筛查。后续可以尝试用 β-NLL 校准幅度，同时保留证据头的排序能力。
 
-补充说明：三种方差头都只训练到 10k 步，已经过完整 warmup，并覆盖 train-960 约 2 个 epoch；但它们仍不是 50k 步收敛态。因此 §5.8 只报告同预算下的相对结果。
+补充说明：三种方差头都只训练到 10k 步，已经过完整 warmup，并覆盖 train-960 约 2 个 epoch；但它们仍不是 50k 步收敛态。因此 §5.7 只报告同预算下的相对结果。
 
 ## 6. 范围与局限
 
   - 全部基于 train-clean-100 弱 checkpoint，只报相对效应/相关性/校准，**不**声称击败任何绝对指标。
   - β-NLL 是已有技巧；本工作贡献在其于连续 mel AR TTS 方差头上的**结构化适配 + 解耦设计 + 诊断→改造→验证闭环**。
   - 自由生成的 A1/A2 受算力所限使用子集；句级相关性的主证据来自全量 teacher-forced（n=1234）。
-  - 缺 WER/音频，无法评估改造对最终可懂度/自然度的影响（受限于本环境声码器与 MELLE 特征约定不匹配，见 §5.7）。
+  - 缺 WER/音频，无法评估改造对最终可懂度/自然度的影响（受限于本环境声码器与 MELLE 特征约定不匹配，见 §5.6）。
 
 ## 7. 结论
 
